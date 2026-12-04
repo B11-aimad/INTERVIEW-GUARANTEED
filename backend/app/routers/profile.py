@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -11,6 +11,7 @@ from app.schemas import (
     ProfileDeleteResponse,
 )
 from app.security import get_current_user
+from app.services.cv_parser import CVParseError, parse_cv_to_profile_draft
 
 router = APIRouter(prefix="/profile", tags=["Profil Candidat"])
 
@@ -99,6 +100,57 @@ def validate_my_profile(
     db.commit()
     db.refresh(profile)
     return profile
+
+
+@router.post("/me/parse-cv")
+async def parse_my_cv(
+    file: UploadFile | None = File(default=None),
+    cv_text: str | None = Form(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    file_bytes: bytes | None = None
+    filename: str | None = None
+
+    if file is not None and file.filename:
+        filename = file.filename
+        file_bytes = await file.read()
+
+    try:
+        draft = parse_cv_to_profile_draft(
+            filename=filename,
+            file_bytes=file_bytes,
+            raw_text=cv_text if file_bytes is None else None,
+        )
+    except CVParseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    profile = _get_or_create_profile(current_user, db)
+    profile.headline = draft["headline"]
+    profile.summary = draft["summary"]
+    profile.skills = sorted({s.strip() for s in draft["skills"] if s and s.strip()})
+    profile.experiences = draft["experiences"]
+    profile.educations = draft["educations"]
+    profile.languages = draft["languages"]
+
+    # Impose la relecture humaine du profil pré-rempli avant tout calcul de matching
+    profile.is_validated = False
+    profile.validated_at = None
+
+    db.commit()
+    db.refresh(profile)
+
+    return {
+        "parsing_meta": {
+            "source_type": draft["source_type"],
+            "filename": draft["filename"],
+            "extracted_text_length": draft["extracted_text_length"],
+        },
+        "profile": CandidateProfileResponse.model_validate(profile).model_dump(),
+    }
 
 
 @router.delete("/me", response_model=ProfileDeleteResponse)
