@@ -261,10 +261,13 @@ section.main,
     padding: 10px 22px;
     border-radius: 8px;
     text-decoration: none !important;
+    border: 1px solid #0A6ED1;
+    cursor: pointer;
 }
 
 .eg-hero-cta:hover {
     background-color: #0854A0;
+    border-color: #0854A0;
 }
 
 .eg-center-heading {
@@ -354,6 +357,13 @@ section.main,
     max-width: 720px;
     margin: 0 auto 12px auto;
     text-align: center;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.eg-dropzone-card:hover {
+    background-color: #EFF6FF;
+    border-color: #0A6ED1;
 }
 
 .eg-dropzone-icon {
@@ -380,12 +390,152 @@ section.main,
 .eg-dropzone-title span {
     color: #0A6ED1;
     font-weight: 700;
+    text-decoration: underline;
 }
 
 .eg-dropzone-sub {
     font-size: 0.8rem;
     color: #64748B;
     margin-bottom: 10px;
+}
+
+/* Présentation professionnelle et stimulante du profil candidat */
+.eg-profile-hero-card {
+    background: linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%);
+    border: 1px solid #DCE4EE;
+    border-left: 4px solid #0A6ED1;
+    border-radius: 12px;
+    padding: 16px 20px;
+    margin-top: 14px;
+    margin-bottom: 12px;
+}
+
+.eg-profile-hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.eg-profile-headline {
+    font-size: 1.22rem;
+    font-weight: 800;
+    color: #0B192C;
+    margin: 0;
+    letter-spacing: -0.015em;
+}
+
+.eg-profile-summary {
+    font-size: 0.92rem;
+    line-height: 1.58;
+    color: #475569;
+    margin: 6px 0 10px 0;
+    text-align: justify;
+}
+
+.eg-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.eg-status-badge.pending {
+    background-color: #FFFBEB;
+    color: #B45309;
+    border: 1px solid #FDE68A;
+}
+
+.eg-status-badge.validated {
+    background-color: #ECFDF5;
+    color: #047857;
+    border: 1px solid #A7F3D0;
+}
+
+.eg-skills-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 8px;
+}
+
+.eg-skill-pill {
+    display: inline-flex;
+    align-items: center;
+    background-color: #EFF6FF;
+    color: #0A6ED1;
+    border: 1px solid #BFDBFE;
+    border-radius: 999px;
+    padding: 4px 11px;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.eg-item-card {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    border-left: 3px solid #0A6ED1;
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+}
+
+.eg-item-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.eg-item-title {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: #0B192C;
+}
+
+.eg-item-sub {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #0A6ED1;
+}
+
+.eg-item-date {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #64748B;
+    background-color: #F1F5F9;
+    padding: 2px 8px;
+    border-radius: 6px;
+}
+
+.eg-lang-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background-color: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 8px;
+    padding: 5px 11px;
+    margin: 0 6px 6px 0;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #0B192C;
+}
+
+.eg-lang-level {
+    background-color: #E0F2FE;
+    color: #0369A1;
+    padding: 1px 7px;
+    border-radius: 5px;
+    font-size: 0.75rem;
+    font-weight: 700;
 }
 
 /* Bouton "Préparer / Analyser le CV" : fond bleu + texte blanc comme le bouton Dashboard */
