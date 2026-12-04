@@ -1,4 +1,5 @@
 import streamlit as st
+from services.api_client import parse_my_cv
 
 
 def render_home_view():
@@ -94,21 +95,60 @@ def render_home_view():
                 st.success(f"Fichier sélectionné : {cv_file.name} ({cv_file.size} octets)")
 
             if analyze_clicked:
-                if st.session_state.agent_state == "ARRETE":
+                if st.session_state.get("agent_state") == "ARRETE":
                     st.warning("L'agent est à l'état ARRETE suite à l'obtention d'un entretien.")
                 elif cv_file is None and not cv_text.strip():
                     st.info("Veuillez importer un fichier PDF/DOCX ou coller le texte de votre CV.")
+                elif not st.session_state.get("jwt_token"):
+                    st.session_state.auth_redirect_after = "home"
+                    st.session_state.active_view = "auth"
+                    st.warning("Connectez-vous pour enregistrer et pré-remplir votre profil candidat.")
+                    st.rerun()
                 else:
-                    st.session_state.cv_payload = {
-                        "filename": cv_file.name if cv_file else "texte_colle.txt",
-                        "size_bytes": cv_file.size if cv_file else len(cv_text.encode("utf-8")),
-                        "has_text": bool(cv_text.strip()),
-                        "human_validated": False,
-                    }
-                    st.success(
-                        f"CV préparé ({st.session_state.cv_payload['filename']}) — "
-                        "Prêt pour l'envoi vers le backend."
-                    )
+                    file_bytes = cv_file.getvalue() if cv_file is not None else None
+                    filename = cv_file.name if cv_file is not None else None
+
+                    with st.spinner("Analyse du CV et pré-remplissage du profil en cours..."):
+                        ok, data, msg = parse_my_cv(
+                            st.session_state.jwt_token,
+                            file_bytes=file_bytes,
+                            filename=filename,
+                            cv_text=cv_text,
+                        )
+
+                    if ok and isinstance(data, dict):
+                        profile_data = data.get("profile") or {}
+                        meta_data = data.get("parsing_meta") or {}
+                        st.session_state.cv_payload = {
+                            "filename": filename or "texte_colle.txt",
+                            "size_bytes": cv_file.size if cv_file else len(cv_text.encode("utf-8")),
+                            "has_text": bool(cv_text.strip()),
+                            "human_validated": bool(profile_data.get("is_validated", False)),
+                            "parsing_meta": meta_data,
+                            "profile": profile_data,
+                        }
+                        st.success(
+                            f"{msg} — Profil enregistré en statut **À valider** "
+                            f"({len(profile_data.get('skills') or [])} compétence(s), "
+                            f"{len(profile_data.get('experiences') or [])} expérience(s))."
+                        )
+                    else:
+                        st.error(msg)
+
+            payload = st.session_state.get("cv_payload")
+            if isinstance(payload, dict) and payload.get("profile"):
+                prof = payload["profile"]
+                _, btn_col, _ = st.columns([2.2, 5.6, 2.2])
+                with btn_col:
+                    if st.button(
+                        "Relire et valider mon profil dans le Dashboard",
+                        type="secondary",
+                        use_container_width=True,
+                        key="home_go_validate_profile",
+                    ):
+                        st.session_state.dashboard_tab_hint = "profile"
+                        st.session_state.active_view = "dashboard"
+                        st.rerun()
 
         st.markdown('<div id="footer-desc"></div>', unsafe_allow_html=True)
         st.divider()
