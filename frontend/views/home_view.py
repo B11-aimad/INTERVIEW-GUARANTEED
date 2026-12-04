@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 from services.api_client import parse_my_cv
 
 
@@ -7,7 +8,10 @@ def render_home_view():
 
     with main_col:
         with st.container(border=True):
-            cta_href = "?go=upload#upload-cv" if st.session_state.jwt_token else "?go=upload"
+            is_logged = bool(st.session_state.get("jwt_token"))
+            cta_href = "#upload-cv" if is_logged else "?go=upload"
+            cta_target = "" if is_logged else 'target="_self"'
+
             st.markdown(
                 f"""
                 <div class="eg-hero-box">
@@ -19,7 +23,7 @@ def render_home_view():
                         génère des lettres fidèles à votre parcours et arrête automatiquement l'agent dès
                         l'obtention d'un entretien.
                     </p>
-                    <a href="{cta_href}" target="_self" class="eg-hero-cta">Importer mon CV</a>
+                    <a href="{cta_href}" {cta_target} class="eg-hero-cta">Importer mon CV</a>
                 </div>
                 """,
                 unsafe_allow_html=True,
@@ -35,8 +39,13 @@ def render_home_view():
         st.markdown('<div class="eg-center-heading">1. Importer votre CV</div>', unsafe_allow_html=True)
 
         with st.container(border=True):
+            has_parsed = isinstance(st.session_state.get("cv_payload"), dict) and bool(
+                st.session_state["cv_payload"].get("profile")
+            )
+            step2_cls = "active" if has_parsed else "pending"
+
             st.markdown(
-                """
+                f"""
                 <div class="eg-stepper">
                     <div class="eg-stepper-item">
                         <div class="eg-stepper-circle active">1</div>
@@ -44,8 +53,8 @@ def render_home_view():
                     </div>
                     <div class="eg-stepper-line"></div>
                     <div class="eg-stepper-item">
-                        <div class="eg-stepper-circle pending">2</div>
-                        <div class="eg-stepper-label pending">Offres &amp; Profil</div>
+                        <div class="eg-stepper-circle {step2_cls}">2</div>
+                        <div class="eg-stepper-label {step2_cls}">Offres &amp; Profil</div>
                     </div>
                     <div class="eg-stepper-line"></div>
                     <div class="eg-stepper-item">
@@ -54,13 +63,35 @@ def render_home_view():
                     </div>
                 </div>
 
-                <div class="eg-dropzone-card">
+                <div id="eg-clickable-dropzone" class="eg-dropzone-card">
                     <div class="eg-dropzone-icon">↑</div>
                     <div class="eg-dropzone-title">Glissez-déposez ou <span>Choisissez un fichier</span> à importer</div>
-                    <div class="eg-dropzone-sub">au format .pdf ou .docx</div>
+                    <div class="eg-dropzone-sub">au format .pdf ou .docx (max 5 Mo)</div>
                 </div>
                 """,
                 unsafe_allow_html=True,
+            )
+
+            # Rend le clic sur la carte pointillée déclencheur du file_uploader natif
+            components.html(
+                """
+                <script>
+                (function() {
+                    const doc = window.parent.document;
+                    const zone = doc.getElementById("eg-clickable-dropzone");
+                    if (zone && !zone.dataset.boundClick) {
+                        zone.dataset.boundClick = "1";
+                        zone.addEventListener("click", function() {
+                            const uploader = doc.querySelector('[data-testid="stFileUploader"] input[type="file"]');
+                            if (uploader) {
+                                uploader.click();
+                            }
+                        });
+                    }
+                })();
+                </script>
+                """,
+                height=0,
             )
 
             _, up_col, _ = st.columns([1.8, 6.4, 1.8])
@@ -92,7 +123,7 @@ def render_home_view():
                     )
 
             if cv_file is not None:
-                st.success(f"Fichier sélectionné : {cv_file.name} ({cv_file.size} octets)")
+                st.success(f"Fichier sélectionné : **{cv_file.name}** ({cv_file.size} octets)")
 
             if analyze_clicked:
                 if st.session_state.get("agent_state") == "ARRETE":
@@ -108,7 +139,7 @@ def render_home_view():
                     file_bytes = cv_file.getvalue() if cv_file is not None else None
                     filename = cv_file.name if cv_file is not None else None
 
-                    with st.spinner("Analyse du CV et pré-remplissage du profil en cours..."):
+                    with st.spinner("Analyse du CV et structuration du profil en cours..."):
                         ok, data, msg = parse_my_cv(
                             st.session_state.jwt_token,
                             file_bytes=file_bytes,
@@ -127,28 +158,79 @@ def render_home_view():
                             "parsing_meta": meta_data,
                             "profile": profile_data,
                         }
-                        st.success(
-                            f"{msg} — Profil enregistré en statut **À valider** "
-                            f"({len(profile_data.get('skills') or [])} compétence(s), "
-                            f"{len(profile_data.get('experiences') or [])} expérience(s))."
-                        )
+                        st.success(f"{msg} — Profil enregistré en statut **À valider**.")
+                        st.rerun()
                     else:
                         st.error(msg)
 
             payload = st.session_state.get("cv_payload")
             if isinstance(payload, dict) and payload.get("profile"):
                 prof = payload["profile"]
+                skills = prof.get("skills") or []
+                exps = prof.get("experiences") or []
+                edus = prof.get("educations") or []
+                langs = prof.get("languages") or []
+                summary_txt = (prof.get("summary") or "").strip()
+
+                skills_html = "".join(f'<span class="eg-skill-pill">{s}</span>' for s in skills[:14])
+                exp_html = "".join(
+                    f"""
+                    <div class="eg-item-card">
+                        <div class="eg-item-card-header">
+                            <div>
+                                <div class="eg-item-title">{e.get('role') or 'Poste'}</div>
+                                <div class="eg-item-sub">{e.get('company') or ''}</div>
+                            </div>
+                            <span class="eg-item-date">{e.get('start_date') or ''} — {e.get('end_date') or ''}</span>
+                        </div>
+                    </div>
+                    """
+                    for e in exps[:3]
+                )
+                langs_html = "".join(
+                    f"""
+                    <span class="eg-lang-pill">
+                        <span>{l.get('name') or ''}</span>
+                        {f"<span class='eg-lang-level'>{l.get('level')}</span>" if l.get('level') else ""}
+                    </span>
+                    """
+                    for l in langs
+                )
+
+                st.markdown(
+                    f"""
+                    <div class="eg-profile-hero-card">
+                        <div class="eg-profile-hero-top">
+                            <div>
+                                <div class="eg-profile-headline">{prof.get('headline') or 'Profil candidat structuré'}</div>
+                                <small style="color: #64748B;">
+                                    {len(skills)} compétence(s) • {len(exps)} expérience(s) • {len(edus)} formation(s) • {len(langs)} langue(s)
+                                </small>
+                            </div>
+                            <span class="eg-status-badge pending">À valider par le candidat</span>
+                        </div>
+                        {f'<p class="eg-profile-summary">{summary_txt[:360]}{"..." if len(summary_txt) > 360 else ""}</p>' if summary_txt else ''}
+                        <div class="eg-skills-wrap">{skills_html}</div>
+                        {exp_html}
+                        {f'<div style="margin-top: 8px;">{langs_html}</div>' if langs_html else ''}
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
                 _, btn_col, _ = st.columns([2.2, 5.6, 2.2])
                 with btn_col:
+                    st.markdown('<div class="eg-btn-primary-blue">', unsafe_allow_html=True)
                     if st.button(
-                        "Relire et valider mon profil dans le Dashboard",
-                        type="secondary",
+                        "Relire, ajuster et valider mon profil dans le Dashboard",
+                        type="primary",
                         use_container_width=True,
                         key="home_go_validate_profile",
                     ):
                         st.session_state.dashboard_tab_hint = "profile"
                         st.session_state.active_view = "dashboard"
                         st.rerun()
+                    st.markdown("</div>", unsafe_allow_html=True)
 
         st.markdown('<div id="footer-desc"></div>', unsafe_allow_html=True)
         st.divider()
