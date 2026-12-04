@@ -116,6 +116,8 @@ def delete_my_account(token: str) -> tuple[bool, str]:
         return False, str(detail)
     except requests.RequestException as exc:
         return False, f"Erreur réseau : {exc}"
+
+
 def get_my_profile(token: str) -> tuple[bool, dict | None, str]:
     try:
         resp = requests.get(f"{API_BASE_URL}/profile/me", headers=_auth_headers(token), timeout=10)
@@ -154,6 +156,42 @@ def validate_my_profile(token: str, is_validated: bool = True) -> tuple[bool, di
         if resp.status_code == 200:
             return True, resp.json(), "Validation du profil mise à jour."
         detail = resp.json().get("detail", "Erreur lors de la validation du profil.")
+        return False, None, str(detail)
+    except requests.RequestException as exc:
+        return False, None, f"Erreur réseau : {exc}"
+
+
+def parse_my_cv(
+    token: str,
+    file_bytes: bytes | None = None,
+    filename: str | None = None,
+    cv_text: str | None = None,
+) -> tuple[bool, dict | None, str]:
+    files = {}
+    data = {}
+
+    if file_bytes is not None and filename:
+        files["file"] = (filename, file_bytes)
+    if cv_text is not None and cv_text.strip():
+        data["cv_text"] = cv_text.strip()
+
+    if not files and not data:
+        return False, None, "Veuillez fournir un fichier CV (.pdf ou .docx) ou saisir le texte du CV."
+
+    try:
+        resp = requests.post(
+            f"{API_BASE_URL}/profile/me/parse-cv",
+            headers=_auth_headers(token),
+            files=files if files else None,
+            data=data if data else None,
+            timeout=90,
+        )
+        if resp.status_code in (200, 201):
+            return True, resp.json(), "CV analysé et profil pré-rempli."
+        try:
+            detail = resp.json().get("detail", "Erreur lors de l'analyse du CV.")
+        except ValueError:
+            detail = resp.text or "Erreur lors de l'analyse du CV."
         return False, None, str(detail)
     except requests.RequestException as exc:
         return False, None, f"Erreur réseau : {exc}"
