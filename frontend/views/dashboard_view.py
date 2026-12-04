@@ -1,4 +1,5 @@
 import html
+import re
 import streamlit as st
 
 from services.api_client import (
@@ -30,20 +31,47 @@ def _compute_profile_completeness(profile: dict) -> int:
     return int(round((sum(checks) / len(checks)) * 100))
 
 
+def _looks_like_date(val: str) -> bool:
+    v = val.strip()
+    if not v or len(v) > 40:
+        return False
+    if v.startswith(("•", "-", "*", "–", "—")):
+        return False
+    return bool(re.search(r"\b(19\d{2}|20\d{2}|présent|actuel|en cours|current)\b", v, re.I))
+
+
 def _parse_lines_to_experiences(raw_text: str) -> list[dict]:
     items = []
     for line in raw_text.splitlines():
         clean = line.strip()
         if not clean:
             continue
+
         parts = [p.strip() for p in clean.split("|")]
+        role = (parts[0] if len(parts) > 0 and parts[0] else "Poste")[:200]
+        company = (parts[1] if len(parts) > 1 and parts[1] else "Entreprise")[:200]
+
+        start_date = None
+        end_date = None
+        desc_parts: list[str] = []
+
+        for extra in parts[2:]:
+            if not extra:
+                continue
+            if start_date is None and _looks_like_date(extra):
+                start_date = extra[:40]
+            elif end_date is None and _looks_like_date(extra):
+                end_date = extra[:40]
+            else:
+                desc_parts.append(extra)
+
         items.append(
             {
-                "role": parts[0] if len(parts) > 0 and parts[0] else "Poste",
-                "company": parts[1] if len(parts) > 1 and parts[1] else "Entreprise",
-                "start_date": parts[2] if len(parts) > 2 and parts[2] else None,
-                "end_date": parts[3] if len(parts) > 3 and parts[3] else None,
-                "description": parts[4] if len(parts) > 4 and parts[4] else None,
+                "role": role,
+                "company": company,
+                "start_date": start_date,
+                "end_date": end_date,
+                "description": " | ".join(desc_parts)[:1000] if desc_parts else None,
             }
         )
     return items
@@ -58,9 +86,11 @@ def _parse_lines_to_educations(raw_text: str) -> list[dict]:
         parts = [p.strip() for p in clean.split("|")]
         items.append(
             {
-                "degree": parts[0] if len(parts) > 0 and parts[0] else "Diplôme",
-                "institution": parts[1] if len(parts) > 1 and parts[1] else "Établissement",
-                "year": parts[2] if len(parts) > 2 and parts[2] else None,
+                "degree": (parts[0] if len(parts) > 0 and parts[0] else "Diplôme")[:200],
+                "institution": (parts[1] if len(parts) > 1 and parts[1] else "Établissement")[:200],
+                "year": (parts[2] if len(parts) > 2 and parts[2] else None)[:40]
+                if len(parts) > 2 and parts[2]
+                else None,
             }
         )
     return items
@@ -75,8 +105,10 @@ def _parse_lines_to_languages(raw_text: str) -> list[dict]:
         parts = [p.strip() for p in clean.split("|")]
         items.append(
             {
-                "name": parts[0] if len(parts) > 0 and parts[0] else "Langue",
-                "level": parts[1] if len(parts) > 1 and parts[1] else None,
+                "name": (parts[0] if len(parts) > 0 and parts[0] else "Langue")[:100],
+                "level": (parts[1] if len(parts) > 1 and parts[1] else None)[:100]
+                if len(parts) > 1 and parts[1]
+                else None,
             }
         )
     return items
@@ -124,7 +156,6 @@ def _render_profile_showcase(profile_data: dict):
     )
     st.progress(completeness / 100.0)
 
-    # Préférences cibles en cartes synthétiques
     p_cols = st.columns(4)
     p_cols[0].markdown(
         f'<div class="eg-step-pill"><small>Poste ciblé</small><br><strong>{_esc(prefs.get("target_role")) or "Non précisé"}</strong></div>',
@@ -143,7 +174,6 @@ def _render_profile_showcase(profile_data: dict):
         unsafe_allow_html=True,
     )
 
-    # Expériences professionnelles
     st.markdown("#### Parcours Professionnel")
     if experiences:
         for exp in experiences:
@@ -171,7 +201,6 @@ def _render_profile_showcase(profile_data: dict):
     else:
         st.caption("Aucune expérience ajoutée. Utilisez le formulaire ci-dessous pour compléter votre parcours.")
 
-    # Formations & Langues côte à côte
     col_edu, col_lang = st.columns([1.4, 1.0])
     with col_edu:
         st.markdown("#### Formations & Diplômes")
@@ -220,10 +249,8 @@ def render_profile_section(token: str):
         st.error(p_msg)
         return
 
-    # 1. Présentation structurée et professionnelle du profil
     _render_profile_showcase(profile_data)
 
-    # 2. Actions rapides de validation humaine / réinitialisation
     v_col1, v_col2 = st.columns(2)
     with v_col1:
         st.markdown('<div class="eg-btn-primary-blue">', unsafe_allow_html=True)
@@ -250,7 +277,6 @@ def render_profile_section(token: str):
             else:
                 st.error(d_msg)
 
-    # 3. Formulaire d'édition détaillé
     prefs = profile_data.get("preferences") or {}
     exp_default = "\n".join(
         " | ".join(
