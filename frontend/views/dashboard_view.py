@@ -222,6 +222,10 @@ def _render_profile_showcase(profile_data: dict[str, Any]) -> None:
         unsafe_allow_html=True,
     )
 
+    keywords_str = _clean_str(prefs.get("search_keywords"), max_len=250)
+    if keywords_str:
+        st.caption(f"Mots-clés de collecte d'offres : **{keywords_str}**")
+
     st.markdown("#### Parcours Professionnel")
     if experiences:
         for exp in experiences:
@@ -476,7 +480,7 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
                 value=", ".join(_clean_str(s, max_len=80) for s in (profile_data.get("skills") or []) if _clean_str(s)),
             )
 
-            st.markdown("**Préférences de recherche**")
+            st.markdown("**Préférences de recherche & ciblage des offres**")
             pr1, pr2 = st.columns(2)
             with pr1:
                 pref_role = st.text_input(
@@ -496,6 +500,12 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
                     "Télétravail accepté",
                     value=bool(prefs.get("remote_allowed", False)),
                 )
+
+            pref_keywords = st.text_input(
+                "Mots-clés de collecte d'offres (séparés par des virgules)",
+                value=_clean_str(prefs.get("search_keywords"), max_len=250),
+                placeholder="Ex: Data Scientist, Python, FastAPI, Machine Learning",
+            )
 
             exp_raw = st.text_area(
                 "Expériences (une par ligne : Poste | Entreprise | Début | Fin | Description)",
@@ -533,6 +543,7 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
                         "city": _clean_str(pref_city, max_len=120) or None,
                         "contract_type": _clean_str(pref_contract, max_len=80) or None,
                         "remote_allowed": bool(pref_remote),
+                        "search_keywords": _clean_str(pref_keywords, max_len=250) or None,
                     },
                 }
                 u_ok, _, u_msg = update_my_profile(token, payload)
@@ -612,7 +623,7 @@ def render_dashboard_view(set_token_fn, logout_fn) -> None:
             )
 
             st.markdown('<div class="eg-aligned-btns">', unsafe_allow_html=True)
-            c1, c2 = st.columns(2, gap="medium")
+            c1, c2, c3 = st.columns(3, gap="medium")
             with c1:
                 if st.button(
                     "Accueil GARANT.AI",
@@ -622,12 +633,25 @@ def render_dashboard_view(set_token_fn, logout_fn) -> None:
                     st.session_state.active_view = "home"
                     st.rerun()
             with c2:
+                st.markdown('<div class="eg-btn-primary-blue">', unsafe_allow_html=True)
+                if st.button(
+                    "Offres & Matching XAI",
+                    type="primary",
+                    use_container_width=True,
+                    key=f"btn_dash_go_matching_{user_key}",
+                ):
+                    st.session_state.active_view = "matching"
+                    st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
+            with c3:
                 if st.button(
                     "Se déconnecter",
                     use_container_width=True,
                     key=f"btn_dash_logout_{user_key}",
                 ):
                     st.session_state.cv_payload = None
+                    st.session_state.matching_payload = None
+                    st.session_state.matching_mode = None
                     logout_fn()
                     st.rerun()
             st.markdown("</div>", unsafe_allow_html=True)
@@ -675,6 +699,8 @@ def render_dashboard_view(set_token_fn, logout_fn) -> None:
                     d_ok, d_msg = delete_my_account(token)
                     if d_ok:
                         st.session_state.cv_payload = None
+                        st.session_state.matching_payload = None
+                        st.session_state.matching_mode = None
                         set_token_fn(None)
                         st.session_state.profile_menu_open = False
                         st.session_state.active_view = "home"
