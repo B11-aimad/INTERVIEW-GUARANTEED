@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime
 import io
 import re
 from typing import Any
@@ -325,47 +326,105 @@ def _build_pdf_bytes(
 
 
 def _build_cover_letter_docx_bytes(
-    tailored_headline: str,
-    offer: dict[str, Any],
+    candidate_name: str,
+    contact_line: str,
+    date_str: str,
+    recipient_lines: list[str],
+    subject_line: str,
     paragraphs: list[str],
 ) -> bytes | None:
     try:
         from docx import Document  # type: ignore
+        from docx.oxml import OxmlElement  # type: ignore
+        from docx.oxml.ns import qn  # type: ignore
         from docx.shared import Inches, Pt, RGBColor  # type: ignore
     except Exception:
         return None
 
     doc = Document()
     for section in doc.sections:
-        section.top_margin = Inches(0.75)
-        section.bottom_margin = Inches(0.75)
-        section.left_margin = Inches(0.80)
-        section.right_margin = Inches(0.80)
+        section.top_margin = Inches(0.65)
+        section.bottom_margin = Inches(0.65)
+        section.left_margin = Inches(0.75)
+        section.right_margin = Inches(0.75)
 
     normal_style = doc.styles["Normal"]
     normal_style.font.name = "Calibri"
-    normal_style.font.size = Pt(10.5)
+    normal_style.font.size = Pt(10.2)
     normal_style.font.color.rgb = RGBColor(30, 41, 59)
 
-    role_p = doc.add_paragraph()
-    role_run = role_p.add_run(tailored_headline)
-    role_run.bold = True
-    role_run.font.size = Pt(13)
-    role_run.font.color.rgb = RGBColor(10, 110, 209)
+    def _set_cell_border(cell: Any, border_color: str = "94A3B8", sz: str = "6") -> None:
+        tcPr = cell._tc.get_or_add_tcPr()
+        tcBorders = OxmlElement("w:tcBorders")
+        for edge in ("top", "left", "bottom", "right"):
+            el = OxmlElement(f"w:{edge}")
+            el.set(qn("w:val"), "single")
+            el.set(qn("w:sz"), sz)
+            el.set(qn("w:space"), "0")
+            el.set(qn("w:color"), border_color)
+            tcBorders.append(el)
+        tcPr.append(tcBorders)
 
-    subj_p = doc.add_paragraph()
-    subj_run = subj_p.add_run(
-        f"Objet : Candidature — {_norm(offer.get('title')) or 'Poste'} ({_norm(offer.get('company')) or 'Entreprise'})"
-    )
-    subj_run.bold = True
-    subj_run.font.size = Pt(10.5)
-    subj_run.font.color.rgb = RGBColor(11, 25, 44)
+    header_tbl = doc.add_table(rows=1, cols=1)
+    header_tbl.autofit = False
+    cell = header_tbl.cell(0, 0)
+    cell.width = Inches(7.0)
+    _set_cell_border(cell, border_color="94A3B8", sz="6")
+
+    p0 = cell.paragraphs[0]
+    p0.paragraph_format.space_before = Pt(2)
+    p0.paragraph_format.space_after = Pt(2)
+    r_name = p0.add_run((_norm(candidate_name) or "Candidat").upper())
+    r_name.bold = True
+    r_name.font.size = Pt(12.5)
+    r_name.font.color.rgb = RGBColor(11, 25, 44)
+
+    if contact_line:
+        p_c = cell.add_paragraph()
+        p_c.paragraph_format.space_before = Pt(0)
+        p_c.paragraph_format.space_after = Pt(4)
+        r_c = p_c.add_run(contact_line)
+        r_c.font.size = Pt(9.2)
+        r_c.font.color.rgb = RGBColor(71, 85, 105)
+
+    p_d = cell.add_paragraph()
+    p_d.paragraph_format.space_before = Pt(2)
+    p_d.paragraph_format.space_after = Pt(4)
+    r_d = p_d.add_run(date_str)
+    r_d.font.size = Pt(9.5)
+    r_d.font.color.rgb = RGBColor(51, 65, 85)
+
+    for rline in recipient_lines:
+        p_r = cell.add_paragraph()
+        p_r.paragraph_format.space_before = Pt(0)
+        p_r.paragraph_format.space_after = Pt(1.5)
+        r_r = p_r.add_run(rline)
+        r_r.font.size = Pt(9.8)
+        r_r.font.color.rgb = RGBColor(15, 23, 42)
+
+    p_s = cell.add_paragraph()
+    p_s.paragraph_format.space_before = Pt(4)
+    p_s.paragraph_format.space_after = Pt(2)
+    r_s = p_s.add_run(subject_line)
+    r_s.bold = True
+    r_s.font.size = Pt(10.2)
+    r_s.font.color.rgb = RGBColor(10, 110, 209)
+
+    doc.add_paragraph().paragraph_format.space_after = Pt(2)
 
     for para in paragraphs:
         p = doc.add_paragraph(para)
-        p.paragraph_format.space_before = Pt(2)
-        p.paragraph_format.space_after = Pt(6)
-        p.paragraph_format.line_spacing = 1.18
+        p.paragraph_format.space_before = Pt(1)
+        p.paragraph_format.space_after = Pt(5.5)
+        p.paragraph_format.line_spacing = 1.15
+
+    sig_p = doc.add_paragraph()
+    sig_p.paragraph_format.space_before = Pt(6)
+    sig_p.paragraph_format.space_after = Pt(0)
+    sig_run = sig_p.add_run(_norm(candidate_name) or "Candidat")
+    sig_run.bold = True
+    sig_run.font.size = Pt(10.5)
+    sig_run.font.color.rgb = RGBColor(11, 25, 44)
 
     buf = io.BytesIO()
     doc.save(buf)
@@ -373,8 +432,11 @@ def _build_cover_letter_docx_bytes(
 
 
 def _build_cover_letter_pdf_bytes(
-    tailored_headline: str,
-    offer: dict[str, Any],
+    candidate_name: str,
+    contact_line: str,
+    date_str: str,
+    recipient_lines: list[str],
+    subject_line: str,
     paragraphs: list[str],
 ) -> bytes | None:
     try:
@@ -383,30 +445,56 @@ def _build_cover_letter_pdf_bytes(
         return None
 
     pdf = FPDF(format="A4")
-    pdf.set_auto_page_break(auto=True, margin=18)
-    pdf.set_margins(left=18, top=18, right=18)
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.set_margins(left=16, top=15, right=16)
     pdf.add_page()
     usable_w = pdf.w - pdf.l_margin - pdf.r_margin
 
-    pdf.set_font("Helvetica", "B", 13)
+    box_top = pdf.get_y()
+    pdf.set_draw_color(148, 163, 184)
+    pdf.set_line_width(0.35)
+
+    pdf.set_xy(pdf.l_margin + 3, box_top + 2.5)
+    pdf.set_font("Helvetica", "B", 12)
+    pdf.set_text_color(11, 25, 44)
+    pdf.cell(usable_w - 6, 5.5, _to_pdf_latin1((_norm(candidate_name) or "Candidat").upper()), ln=1)
+
+    if contact_line:
+        pdf.set_x(pdf.l_margin + 3)
+        pdf.set_font("Helvetica", "", 9)
+        pdf.set_text_color(71, 85, 105)
+        pdf.multi_cell(usable_w - 6, 4.5, _to_pdf_latin1(contact_line))
+
+    pdf.set_x(pdf.l_margin + 3)
+    pdf.set_font("Helvetica", "", 9.2)
+    pdf.set_text_color(51, 65, 85)
+    pdf.cell(usable_w - 6, 5, _to_pdf_latin1(date_str), ln=1)
+
+    pdf.set_font("Helvetica", "", 9.6)
+    pdf.set_text_color(15, 23, 42)
+    for rline in recipient_lines:
+        pdf.set_x(pdf.l_margin + 3)
+        pdf.multi_cell(usable_w - 6, 4.6, _to_pdf_latin1(rline))
+
+    pdf.set_x(pdf.l_margin + 3)
+    pdf.set_font("Helvetica", "B", 10)
     pdf.set_text_color(10, 110, 209)
-    pdf.multi_cell(usable_w, 6, _to_pdf_latin1(tailored_headline))
+    pdf.multi_cell(usable_w - 6, 5, _to_pdf_latin1(subject_line))
+
+    box_bottom = pdf.get_y() + 2.5
+    pdf.rect(pdf.l_margin, box_top, usable_w, max(box_bottom - box_top, 18.0))
+    pdf.set_y(box_bottom + 4)
+
+    pdf.set_font("Helvetica", "", 10)
+    pdf.set_text_color(30, 41, 59)
+    for para in paragraphs:
+        pdf.multi_cell(usable_w, 5.1, _to_pdf_latin1(para))
+        pdf.ln(2.8)
 
     pdf.ln(2)
     pdf.set_font("Helvetica", "B", 10.5)
     pdf.set_text_color(11, 25, 44)
-    objet = (
-        f"Objet : Candidature - {_norm(offer.get('title')) or 'Poste'} "
-        f"({_norm(offer.get('company')) or 'Entreprise'})"
-    )
-    pdf.multi_cell(usable_w, 5.5, _to_pdf_latin1(objet))
-    pdf.ln(4)
-
-    pdf.set_font("Helvetica", "", 10.2)
-    pdf.set_text_color(30, 41, 59)
-    for para in paragraphs:
-        pdf.multi_cell(usable_w, 5.4, _to_pdf_latin1(para))
-        pdf.ln(3.5)
+    pdf.cell(usable_w, 5.5, _to_pdf_latin1(_norm(candidate_name) or "Candidat"), ln=1)
 
     raw_out = pdf.output(dest="S")
     if isinstance(raw_out, (bytes, bytearray)):
@@ -415,51 +503,108 @@ def _build_cover_letter_pdf_bytes(
 
 
 def build_cover_letter_payload(
+    profile: dict[str, Any],
     offer: dict[str, Any],
-    tailored_headline: str,
-    prioritized_skills: list[str],
-    highlighted_experiences: list[dict[str, Any]],
+    candidate_name: str = "Candidat",
+    candidate_email: str | None = None,
 ) -> dict[str, Any]:
-    """Génère une lettre de motivation fidèle au profil validé sans aucune hallucination."""
+    """Génère une lettre de motivation encadrée, fidèle au profil validé sans hallucination."""
+    clean_name = _norm(candidate_name) or "Candidat"
+    prefs = profile.get("preferences") if isinstance(profile.get("preferences"), dict) else {}
+
+    contact_parts = [
+        p
+        for p in [
+            _norm(prefs.get("city")),
+            _norm(candidate_email),
+            _norm(profile.get("phone")),
+        ]
+        if p
+    ]
+    contact_line = "  |  ".join(contact_parts)
+    date_str = datetime.now().strftime("%d %B %Y")
+
     offer_title = _norm(offer.get("title")) or "le poste proposé"
-    offer_company = _norm(offer.get("company")) or "votre entreprise"
-    top_skills = prioritized_skills[:4]
+    offer_company = _norm(offer.get("company")) or "Entreprise"
+    offer_location = _norm(offer.get("location"))
+
+    recipient_lines = [f"À l'attention du recrutement — {offer_company}"]
+    if offer_location:
+        recipient_lines.append(offer_location)
+
+    subject_line = f"Objet : Candidature — {offer_title}"
+
+    raw_skills = [_norm(s) for s in (profile.get("skills") or []) if _norm(s)]
+    top_skills = raw_skills[:4]
     skills_phrase = ", ".join(top_skills) if top_skills else "les compétences de mon profil validé"
 
+    experiences = [dict(e) for e in (profile.get("experiences") or []) if isinstance(e, dict)]
     top_exp_phrase = ""
-    if highlighted_experiences:
-        first_exp = highlighted_experiences[0]
+    if experiences:
+        first_exp = experiences[0]
         exp_role = _norm(first_exp.get("role"))
         exp_company = _norm(first_exp.get("company"))
         if exp_role and exp_company:
             top_exp_phrase = (
-                f" Mon expérience en tant que {exp_role} chez {exp_company} a renforcé ma maîtrise "
-                f"opérationnelle de ces enjeux."
+                f" Mon parcours en tant que {exp_role} chez {exp_company} a renforcé ma pratique "
+                f"opérationnelle sur ces sujets."
             )
         elif exp_role:
-            top_exp_phrase = f" Mon expérience en tant que {exp_role} a consolidé ma pratique sur ces sujets."
+            top_exp_phrase = f" Mon parcours en tant que {exp_role} a consolidé ma maîtrise pratique."
 
     paragraphs = [
         "Madame, Monsieur,",
         (
             f"Je vous adresse ma candidature pour le poste de {offer_title} au sein de {offer_company}. "
-            f"Mon parcours, centré sur {skills_phrase}, s'inscrit directement dans les exigences de cette mission."
+            f"Mon profil, appuyé sur {skills_phrase}, s'inscrit directement dans les exigences de cette mission."
         ),
         (
-            f"Au fil de mon parcours validé, j'ai développé des acquis concrets autour de {skills_phrase}.{top_exp_phrase} "
-            f"Je m'appuie exclusivement sur mes réalisations vérifiées afin d'apporter une contribution fiable et structurée."
+            f"Au travers de mes expériences et formations validées, j'ai développé des acquis concrets autour de "
+            f"{skills_phrase}.{top_exp_phrase} Je m'appuie strictement sur mon parcours vérifié afin d'apporter "
+            f"une contribution fiable et rigoureuse."
         ),
         (
-            f"Je serais ravi d'échanger avec vous lors d'un entretien afin de présenter comment mon profil peut accompagner "
-            f"les objectifs de {offer_company} sur le poste de {offer_title}."
+            f"Je serais ravi d'échanger avec vous lors d'un entretien afin de présenter la valeur que je peux "
+            f"apporter à {offer_company} sur le poste de {offer_title}."
         ),
         "Je vous prie d'agréer, Madame, Monsieur, l'expression de mes salutations distinguées.",
     ]
-    letter_text = "\n\n".join(paragraphs) + "\n"
 
-    docx_bytes = _build_cover_letter_docx_bytes(tailored_headline, offer, paragraphs)
-    pdf_bytes = _build_cover_letter_pdf_bytes(tailored_headline, offer, paragraphs)
-    safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", f"Lettre_Motivation_{offer_title}_{offer_company}").strip("_")[:60] or "Lettre_Motivation"
+    header_block = "\n".join(
+        [
+            "============================================================",
+            clean_name.upper(),
+            *([contact_line] if contact_line else []),
+            date_str,
+            "",
+            *recipient_lines,
+            "",
+            subject_line,
+            "============================================================",
+        ]
+    )
+    letter_text = f"{header_block}\n\n" + "\n\n".join(paragraphs) + f"\n\n{clean_name}\n"
+
+    docx_bytes = _build_cover_letter_docx_bytes(
+        candidate_name=clean_name,
+        contact_line=contact_line,
+        date_str=date_str,
+        recipient_lines=recipient_lines,
+        subject_line=subject_line,
+        paragraphs=paragraphs,
+    )
+    pdf_bytes = _build_cover_letter_pdf_bytes(
+        candidate_name=clean_name,
+        contact_line=contact_line,
+        date_str=date_str,
+        recipient_lines=recipient_lines,
+        subject_line=subject_line,
+        paragraphs=paragraphs,
+    )
+    safe_slug = (
+        re.sub(r"[^a-zA-Z0-9_-]+", "_", f"Lettre_Motivation_{offer_title}_{offer_company}").strip("_")[:60]
+        or "Lettre_Motivation"
+    )
 
     return {
         "letter_text": letter_text,
@@ -475,6 +620,7 @@ def tailor_cv_to_offer(
     profile: dict[str, Any],
     offer: dict[str, Any],
     candidate_name: str = "Candidat",
+    candidate_email: str | None = None,
 ) -> dict[str, Any]:
     """
     Adapte et réorganise un CV validé selon une offre sélectionnée (format anti-ATS,
@@ -639,13 +785,16 @@ def tailor_cv_to_offer(
         layout_mode=layout_mode,
     )
     cover_letter = build_cover_letter_payload(
+        profile=profile,
         offer=offer,
-        tailored_headline=tailored_headline,
-        prioritized_skills=prioritized_skills,
-        highlighted_experiences=highlighted_experiences,
+        candidate_name=candidate_name,
+        candidate_email=candidate_email,
     )
 
-    safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", f"CV_ATS_{offer_title}_{offer_company}").strip("_")[:60] or "CV_ATS_adapte"
+    safe_slug = (
+        re.sub(r"[^a-zA-Z0-9_-]+", "_", f"CV_ATS_{offer_title}_{offer_company}").strip("_")[:60]
+        or "CV_ATS_adapte"
+    )
 
     return {
         "offer": {
