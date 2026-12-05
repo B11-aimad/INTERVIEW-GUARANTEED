@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import base64
 import html
 from typing import Any
 
 import streamlit as st
 
-from services.api_client import evaluate_custom_offer, evaluate_matches, get_offers
+from services.api_client import (
+    evaluate_custom_offer,
+    evaluate_matches,
+    get_offers,
+    tailor_cv_for_offer,
+)
 
 
 def _esc(val: Any) -> str:
@@ -57,6 +63,7 @@ def _render_offer_card(
     offer: dict[str, Any],
     match_data: dict[str, Any] | None = None,
     candidate_info: dict[str, Any] | None = None,
+    idx: int = 0,
 ) -> None:
     raw_title = str(offer.get("title") or "Poste").strip()
     raw_company = str(offer.get("company") or "Entreprise").strip()
@@ -199,6 +206,80 @@ def _render_offer_card(
         "</div>"
     )
     st.markdown(card_html, unsafe_allow_html=True)
+
+    token = st.session_state.get("jwt_token")
+    if isinstance(match_data, dict) and token:
+        safe_id = "".join(ch if ch.isalnum() else "_" for ch in str(offer.get("id") or "offer"))[:32]
+        if st.button(
+            "Adapter mon CV à cette offre",
+            key=f"btn_tailor_cv_{idx}_{safe_id}",
+        ):
+            with st.spinner("Adaptation fidèle de votre CV à l'offre sélectionnée..."):
+                t_ok, t_data, t_msg = tailor_cv_for_offer(token, offer)
+            if t_ok and isinstance(t_data, dict):
+                st.session_state.tailored_cv_result = t_data
+                st.session_state.tailored_cv_notice = t_msg
+                st.rerun()
+            else:
+                st.error(t_msg)
+
+
+def _render_tailored_cv_panel() -> None:
+    tailored = st.session_state.get("tailored_cv_result")
+    if not isinstance(tailored, dict):
+        return
+
+    with st.container(border=True):
+        t_notice = st.session_state.pop("tailored_cv_notice", None)
+        if t_notice:
+            st.success(t_notice)
+
+        t_offer = tailored.get("offer") or {}
+        st.markdown(
+            f"### CV Adapté — {_esc(t_offer.get('title'))} ({_esc(t_offer.get('company'))})"
+        )
+        st.markdown(f"**Titre professionnel adapté :** {_esc(tailored.get('tailored_headline'))}")
+        st.markdown(f"**Résumé ciblé :** {_esc(tailored.get('tailored_summary'))}")
+
+        p_skills = tailored.get("prioritized_skills") or []
+        if p_skills:
+            st.markdown("**Compétences priorisées (issues de votre CV validé) :**")
+            st.markdown(
+                '<div class="eg-skills-wrap">'
+                + "".join(f'<span class="eg-skill-pill">{_esc(s)}</span>' for s in p_skills)
+                + "</div>",
+                unsafe_allow_html=True,
+            )
+
+        for note in tailored.get("guardrails") or []:
+            st.caption(f"• {_esc(note)}")
+
+        dl_c1, dl_c2, dl_c3 = st.columns([1.4, 1.4, 1.2])
+        with dl_c1:
+            md_text = tailored.get("markdown_content") or ""
+            st.download_button(
+                "Télécharger le CV (.md)",
+                data=md_text.encode("utf-8"),
+                file_name=tailored.get("markdown_filename") or "CV_adapte.md",
+                mime="text/markdown",
+                use_container_width=True,
+                key="btn_download_tailored_cv_md",
+            )
+        with dl_c2:
+            docx_b64 = tailored.get("docx_base64")
+            if docx_b64:
+                st.download_button(
+                    "Télécharger le CV (.docx)",
+                    data=base64.b64decode(docx_b64),
+                    file_name=tailored.get("docx_filename") or "CV_adapte.docx",
+                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    use_container_width=True,
+                    key="btn_download_tailored_cv_docx",
+                )
+        with dl_c3:
+            if st.button("Fermer l'aperçu", use_container_width=True, key="btn_close_tailored_cv"):
+                st.session_state.pop("tailored_cv_result", None)
+                st.rerun()
 
 
 def render_matching_view() -> None:
@@ -399,6 +480,8 @@ def render_matching_view() -> None:
                                     st.rerun()
 
             st.divider()
+            _render_tailored_cv_panel()
+
             payload = st.session_state.get("matching_payload")
             mode = st.session_state.get("matching_mode")
 
@@ -410,11 +493,12 @@ def render_matching_view() -> None:
                 st.markdown(f"#### Résultats de correspondance CV ↔ Offre ({len(results)} offre(s))")
                 if not results:
                     st.info("Aucune offre ne correspond aux filtres sélectionnés.")
-                for item in results:
+                for idx, item in enumerate(results):
                     _render_offer_card(
                         item.get("offer") or {},
                         item.get("match") or {},
                         candidate_info=candidate_info,
+                        idx=idx,
                     )
 
             elif mode == "catalog" and isinstance(payload, dict):
@@ -422,5 +506,5 @@ def render_matching_view() -> None:
                 st.markdown(f"#### Offres collectées ({len(offers)} offre(s))")
                 if not offers:
                     st.info("Aucune offre ne correspond aux filtres sélectionnés.")
-                for offer in offers:
-                    _render_offer_card(offer, None)
+                for idx, offer in enumerate(offers):
+                    _render_offer_card(offer, None, idx=idx)
