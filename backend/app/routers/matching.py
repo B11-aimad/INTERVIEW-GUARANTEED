@@ -6,12 +6,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import get_current_user
 from app.models import CandidateProfile, User
+from app.security import get_current_user
 from app.services.matching_engine import compute_xai_match
 from app.services.offers_service import list_offers
 
-router = APIRouter(prefix="/matching", tags=["matching"])
+router = APIRouter(prefix="/matching", tags=["Matching & Offres"])
 
 
 def _profile_to_dict(profile: CandidateProfile) -> dict[str, Any]:
