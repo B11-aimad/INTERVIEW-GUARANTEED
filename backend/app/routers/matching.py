@@ -11,9 +11,50 @@ from app.models import CandidateProfile, User
 from app.security import get_current_user
 from app.services.matching_engine import compute_xai_match
 from app.services.offers_service import list_offers, parse_raw_offer_text
+from app.services.cv_tailor_service import tailor_cv_to_offer
 
 router = APIRouter(prefix="/matching", tags=["Matching & Offres"])
 
+class TailorCvRequest(BaseModel):
+    offer: dict[str, Any] = Field(...)
+
+
+@router.post("/tailor-cv")
+def tailor_candidate_cv_for_offer(
+    payload: TailorCvRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if getattr(current_user, "agent_status", "ACTIF") == "ARRETE":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="L'agent est à l'état ARRETE suite à l'obtention d'un entretien.",
+        )
+
+    profile = db.query(CandidateProfile).filter(CandidateProfile.user_id == current_user.id).first()
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Aucun profil candidat trouvé. Importez ou complétez votre profil d'abord.",
+        )
+
+    if not bool(profile.is_validated):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Validation humaine requise : validez votre profil avant d'adapter votre CV.",
+        )
+
+    if not isinstance(payload.offer, dict) or not payload.offer.get("title"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Offre invalide ou incomplète pour l'adaptation du CV.",
+        )
+
+    return tailor_cv_to_offer(
+        profile=_profile_to_dict(profile),
+        offer=payload.offer,
+        candidate_name=getattr(current_user, "full_name", None) or "Candidat",
+    )
 
 class CustomOfferMatchRequest(BaseModel):
     raw_text: str = Field(..., min_length=20, max_length=15000)
