@@ -4,6 +4,7 @@ import os
 import re
 import time
 from typing import Any
+from urllib.parse import quote_plus
 
 import requests
 
@@ -45,6 +46,12 @@ _KNOWN_SKILLS: list[str] = [
     "Laravel",
 ]
 
+
+def _search_url(title: str, company: str, location: str) -> str:
+    q = quote_plus(" ".join(p for p in (title, company, location) if p).strip())
+    return f"https://www.google.com/search?q={q}+offre+emploi"
+
+
 # Catalogue de repli / référence intégré (garantit disponibilité et cohérence locale)
 _FALLBACK_OFFERS: list[dict[str, Any]] = [
     {
@@ -56,7 +63,7 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "remote_allowed": True,
         "min_years_experience": 2,
         "source": "GARANT-Catalog",
-        "apply_url": None,
+        "apply_url": _search_url("Data Scientist Machine Learning Engineer", "Atlas Data Solutions", "Casablanca"),
         "required_skills": ["Python", "Machine Learning", "SQL", "Pandas", "Scikit-learn"],
         "preferred_skills": ["FastAPI", "Docker", "Git"],
         "description": (
@@ -73,7 +80,7 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "remote_allowed": True,
         "min_years_experience": 1,
         "source": "GARANT-Catalog",
-        "apply_url": None,
+        "apply_url": _search_url("Data Analyst Business Intelligence", "Maghreb FinTech Lab", "Rabat"),
         "required_skills": ["SQL", "Python", "Power BI"],
         "preferred_skills": ["PostgreSQL", "ETL", "Git"],
         "description": (
@@ -90,7 +97,7 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "remote_allowed": True,
         "min_years_experience": 1,
         "source": "GARANT-Catalog",
-        "apply_url": None,
+        "apply_url": _search_url("Ingenieur IA Backend Python FastAPI", "Souss Cloud Systems", "Agadir"),
         "required_skills": ["Python", "FastAPI", "REST API", "SQL"],
         "preferred_skills": ["Docker", "PostgreSQL", "Machine Learning"],
         "description": (
@@ -107,7 +114,7 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "remote_allowed": False,
         "min_years_experience": 0,
         "source": "GARANT-Catalog",
-        "apply_url": None,
+        "apply_url": _search_url("Developpeur Full-Stack Web PHP Laravel JS", "Horizon Digital Studio", "Casablanca"),
         "required_skills": ["PHP", "Laravel", "JavaScript", "SQL"],
         "preferred_skills": ["Git", "REST API"],
         "description": (
@@ -124,7 +131,7 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "remote_allowed": True,
         "min_years_experience": 1,
         "source": "GARANT-Catalog",
-        "apply_url": None,
+        "apply_url": _search_url("Data Engineer Junior", "Kech Analytics", "Marrakech"),
         "required_skills": ["Python", "SQL", "ETL", "PostgreSQL"],
         "preferred_skills": ["Docker", "Git"],
         "description": (
@@ -216,6 +223,8 @@ def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[d
 
         skills = _extract_skills_from_text(f"{title} {description}", explicit_tags=tags)
         offer_id = f"remoteok-{item.get('id') or len(collected) + 1}"
+        raw_apply_url = str(item.get("url") or "").strip()
+        apply_url = raw_apply_url if raw_apply_url.startswith(("http://", "https://")) else _search_url(title, company, location)
 
         collected.append(
             {
@@ -227,7 +236,7 @@ def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[d
                 "remote_allowed": True,
                 "min_years_experience": 1,
                 "source": "RemoteOK-Collector",
-                "apply_url": item.get("url"),
+                "apply_url": apply_url,
                 "required_skills": skills[:6],
                 "preferred_skills": skills[6:9],
                 "description": description or f"Opportunité {title} chez {company} ({location}).",
@@ -314,6 +323,7 @@ def parse_raw_offer_text(
     title_hint: str | None = None,
     company_hint: str | None = None,
     location_hint: str | None = None,
+    apply_url_hint: str | None = None,
 ) -> dict[str, Any]:
     """Transforme le texte brut d'une offre collée en dictionnaire structuré compatible XAI."""
     cleaned = re.sub(r"\r\n?", "\n", (raw_text or "")).strip()
@@ -322,6 +332,12 @@ def parse_raw_offer_text(
     title = (title_hint or "").strip() or (lines[0][:180] if lines else "Offre personnalisée")
     company = (company_hint or "").strip() or (lines[1][:120] if len(lines) > 1 else "Entreprise non précisée")
     location = (location_hint or "").strip() or "Non précisée"
+
+    raw_url = (apply_url_hint or "").strip()
+    if not raw_url:
+        url_match = re.search(r"https?://[^\s<>\"']+", cleaned)
+        raw_url = url_match.group(0) if url_match else ""
+    safe_url = raw_url if raw_url.startswith(("http://", "https://")) else _search_url(title, company, location)
 
     lower_blob = cleaned.lower()
 
@@ -358,7 +374,7 @@ def parse_raw_offer_text(
         "remote_allowed": remote_allowed,
         "min_years_experience": min_years,
         "source": "Offre Collée",
-        "apply_url": None,
+        "apply_url": safe_url,
         "required_skills": skills[:7],
         "preferred_skills": skills[7:10],
         "description": cleaned[:1500],
