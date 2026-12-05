@@ -4,7 +4,6 @@ import os
 import re
 import time
 from typing import Any
-from urllib.parse import quote_plus
 
 import requests
 
@@ -46,13 +45,7 @@ _KNOWN_SKILLS: list[str] = [
     "Laravel",
 ]
 
-
-def _search_url(title: str, company: str, location: str) -> str:
-    q = quote_plus(" ".join(p for p in (title, company, location) if p).strip())
-    return f"https://www.google.com/search?q={q}+offre+emploi"
-
-
-# Catalogue de repli / référence intégré (garantit disponibilité et cohérence locale)
+# Catalogue de démonstration local (sans fausse URL externe)
 _FALLBACK_OFFERS: list[dict[str, Any]] = [
     {
         "id": "garant-001",
@@ -62,8 +55,8 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 2,
-        "source": "GARANT-Catalog",
-        "apply_url": _search_url("Data Scientist Machine Learning Engineer", "Atlas Data Solutions", "Casablanca"),
+        "source": "GARANT-Demo",
+        "apply_url": None,
         "required_skills": ["Python", "Machine Learning", "SQL", "Pandas", "Scikit-learn"],
         "preferred_skills": ["FastAPI", "Docker", "Git"],
         "description": (
@@ -79,8 +72,8 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 1,
-        "source": "GARANT-Catalog",
-        "apply_url": _search_url("Data Analyst Business Intelligence", "Maghreb FinTech Lab", "Rabat"),
+        "source": "GARANT-Demo",
+        "apply_url": None,
         "required_skills": ["SQL", "Python", "Power BI"],
         "preferred_skills": ["PostgreSQL", "ETL", "Git"],
         "description": (
@@ -96,8 +89,8 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 1,
-        "source": "GARANT-Catalog",
-        "apply_url": _search_url("Ingenieur IA Backend Python FastAPI", "Souss Cloud Systems", "Agadir"),
+        "source": "GARANT-Demo",
+        "apply_url": None,
         "required_skills": ["Python", "FastAPI", "REST API", "SQL"],
         "preferred_skills": ["Docker", "PostgreSQL", "Machine Learning"],
         "description": (
@@ -113,8 +106,8 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "contract_type": "Stage",
         "remote_allowed": False,
         "min_years_experience": 0,
-        "source": "GARANT-Catalog",
-        "apply_url": _search_url("Developpeur Full-Stack Web PHP Laravel JS", "Horizon Digital Studio", "Casablanca"),
+        "source": "GARANT-Demo",
+        "apply_url": None,
         "required_skills": ["PHP", "Laravel", "JavaScript", "SQL"],
         "preferred_skills": ["Git", "REST API"],
         "description": (
@@ -130,8 +123,8 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 1,
-        "source": "GARANT-Catalog",
-        "apply_url": _search_url("Data Engineer Junior", "Kech Analytics", "Marrakech"),
+        "source": "GARANT-Demo",
+        "apply_url": None,
         "required_skills": ["Python", "SQL", "ETL", "PostgreSQL"],
         "preferred_skills": ["Docker", "Git"],
         "description": (
@@ -148,6 +141,13 @@ def _strip_html(raw_html: str) -> str:
     cleaned = re.sub(r"<[^>]+>", " ", raw_html)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
+
+
+def _valid_http_url(raw_url: Any) -> str | None:
+    val = str(raw_url or "").strip()
+    if val.startswith(("http://", "https://")):
+        return val
+    return None
 
 
 def _extract_skills_from_text(text: str, explicit_tags: list[str] | None = None) -> list[str]:
@@ -178,16 +178,7 @@ def _extract_skills_from_text(text: str, explicit_tags: list[str] | None = None)
 
 
 def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[dict[str, Any]]:
-    """Collecte des offres structurées via l'API publique RemoteOK (avec timeout court)."""
-    enable_external = os.getenv("ENABLE_EXTERNAL_OFFERS_SCRAPE", "true").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-    if not enable_external:
-        return []
-
+    """Collecte des offres structurées via l'API publique RemoteOK avec leur URL officielle."""
     url = "https://remoteok.com/api"
     headers = {
         "User-Agent": "GARANT-AI-JobCollector/1.0 (+https://garant.ai)",
@@ -210,6 +201,10 @@ def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[d
         if not isinstance(item, dict) or not item.get("position") or not item.get("company"):
             continue
 
+        official_url = _valid_http_url(item.get("url")) or _valid_http_url(item.get("apply_url"))
+        if not official_url:
+            continue
+
         title = _strip_html(str(item.get("position") or ""))
         company = _strip_html(str(item.get("company") or ""))
         location = _strip_html(str(item.get("location") or "Remote")) or "Remote"
@@ -223,8 +218,6 @@ def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[d
 
         skills = _extract_skills_from_text(f"{title} {description}", explicit_tags=tags)
         offer_id = f"remoteok-{item.get('id') or len(collected) + 1}"
-        raw_apply_url = str(item.get("url") or "").strip()
-        apply_url = raw_apply_url if raw_apply_url.startswith(("http://", "https://")) else _search_url(title, company, location)
 
         collected.append(
             {
@@ -235,8 +228,73 @@ def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[d
                 "contract_type": "CDI / Remote",
                 "remote_allowed": True,
                 "min_years_experience": 1,
-                "source": "RemoteOK-Collector",
-                "apply_url": apply_url,
+                "source": "RemoteOK",
+                "apply_url": official_url,
+                "required_skills": skills[:6],
+                "preferred_skills": skills[6:9],
+                "description": description or f"Opportunité {title} chez {company} ({location}).",
+            }
+        )
+        if len(collected) >= limit:
+            break
+
+    return collected
+
+
+def _scrape_arbeitnow_offers(query: str | None = None, limit: int = 12) -> list[dict[str, Any]]:
+    """Collecte des offres structurées via l'API publique Arbeitnow avec leur URL officielle."""
+    url = "https://www.arbeitnow.com/api/job-board-api"
+    headers = {
+        "User-Agent": "GARANT-AI-JobCollector/1.0 (+https://garant.ai)",
+        "Accept": "application/json",
+    }
+    try:
+        resp = requests.get(url, headers=headers, timeout=6.0)
+        if resp.status_code != 200:
+            return []
+        data = resp.json().get("data")
+        if not isinstance(data, list):
+            return []
+    except Exception:
+        return []
+
+    q_filter = (query or "").strip().lower()
+    collected: list[dict[str, Any]] = []
+
+    for item in data:
+        if not isinstance(item, dict) or not item.get("title") or not item.get("company_name"):
+            continue
+
+        official_url = _valid_http_url(item.get("url"))
+        if not official_url:
+            continue
+
+        title = _strip_html(str(item.get("title") or ""))
+        company = _strip_html(str(item.get("company_name") or ""))
+        location = _strip_html(str(item.get("location") or "Europe / Remote")) or "Europe / Remote"
+        description = _strip_html(str(item.get("description") or ""))[:700]
+        tags = [str(t) for t in (item.get("tags") or []) if isinstance(t, (str, int, float))]
+        job_types = [str(j) for j in (item.get("job_types") or []) if isinstance(j, str)]
+
+        if q_filter:
+            blob = f"{title} {company} {location} {description} {' '.join(tags)}".lower()
+            if q_filter not in blob:
+                continue
+
+        skills = _extract_skills_from_text(f"{title} {description}", explicit_tags=tags)
+        contract_label = job_types[0] if job_types else ("CDI / Remote" if item.get("remote") else "CDI")
+
+        collected.append(
+            {
+                "id": f"arbeitnow-{item.get('slug') or len(collected) + 1}",
+                "title": title[:200],
+                "company": company[:150],
+                "location": location[:120],
+                "contract_type": contract_label[:60],
+                "remote_allowed": bool(item.get("remote", False)),
+                "min_years_experience": 1,
+                "source": "Arbeitnow",
+                "apply_url": official_url,
                 "required_skills": skills[:6],
                 "preferred_skills": skills[6:9],
                 "description": description or f"Opportunité {title} chez {company} ({location}).",
@@ -263,7 +321,7 @@ def _deduplicate_offers(offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def collect_offers(query: str | None = None, force_refresh: bool = False) -> list[dict[str, Any]]:
-    """Collecte multi-sources (RemoteOK + catalogue de référence) avec cache TTL et déduplication."""
+    """Collecte multi-sources (RemoteOK + Arbeitnow + catalogue de référence) avec cache TTL et déduplication."""
     cache_key = (query or "").strip().lower() or "__all__"
     now = time.monotonic()
 
@@ -272,11 +330,23 @@ def collect_offers(query: str | None = None, force_refresh: bool = False) -> lis
         if (now - ts) < _CACHE_TTL_SECONDS:
             return [dict(o) for o in cached_items]
 
-    scraped = _scrape_remoteok_offers(query=query, limit=15)
-    combined = _deduplicate_offers(list(_FALLBACK_OFFERS) + scraped)
+    enable_external = os.getenv("ENABLE_EXTERNAL_OFFERS_SCRAPE", "true").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
-    _OFFERS_CACHE[cache_key] = (now, combined)
-    return [dict(o) for o in combined]
+    external_offers: list[dict[str, Any]] = []
+    if enable_external:
+        external_offers.extend(_scrape_remoteok_offers(query=query, limit=15))
+        external_offers.extend(_scrape_arbeitnow_offers(query=query, limit=12))
+
+    deduped_external = _deduplicate_offers(external_offers)
+    final_offers = deduped_external if deduped_external else _deduplicate_offers(list(_FALLBACK_OFFERS))
+
+    _OFFERS_CACHE[cache_key] = (now, final_offers)
+    return [dict(o) for o in final_offers]
 
 
 def list_offers(
@@ -337,7 +407,7 @@ def parse_raw_offer_text(
     if not raw_url:
         url_match = re.search(r"https?://[^\s<>\"']+", cleaned)
         raw_url = url_match.group(0) if url_match else ""
-    safe_url = raw_url if raw_url.startswith(("http://", "https://")) else _search_url(title, company, location)
+    safe_url = _valid_http_url(raw_url)
 
     lower_blob = cleaned.lower()
 
