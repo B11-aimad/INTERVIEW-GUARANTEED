@@ -219,10 +219,150 @@ def _render_offer_card(
             if t_ok and isinstance(t_data, dict):
                 st.session_state["tailored_cv_result"] = t_data
                 st.session_state["tailored_cv_notice"] = t_msg
-                st.toast("CV adapté et lettre de motivation générés — aperçu affiché en haut des résultats.")
+                st.session_state["active_doc_preview"] = None
+                st.toast("CV adapté et lettre de motivation prêts — téléchargement disponible en haut.")
                 st.rerun()
             else:
                 st.error(t_msg)
+
+
+def _render_cv_sheet_preview(tailored: dict[str, Any]) -> None:
+    t_offer = tailored.get("offer") or {}
+    headline = _esc(tailored.get("tailored_headline")) or "Profil Professionnel"
+    summary = _esc(tailored.get("tailored_summary"))
+    skills = tailored.get("prioritized_skills") or []
+    experiences = tailored.get("highlighted_experiences") or []
+    page_label = _esc(tailored.get("page_label")) or "Format ATS"
+    score = float(tailored.get("global_score") or 0.0)
+
+    cible_parts = [
+        _esc(p)
+        for p in [
+            t_offer.get("title"),
+            t_offer.get("company"),
+            t_offer.get("location"),
+        ]
+        if str(p or "").strip()
+    ]
+    cible_str = " • ".join(cible_parts)
+
+    skills_chips = "".join(
+        f'<span style="display:inline-block; background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; '
+        f'border-radius:999px; padding:3px 10px; font-size:0.78rem; font-weight:600; margin:0 6px 6px 0;">{_esc(s)}</span>'
+        for s in skills[:16]
+    )
+
+    exp_blocks = []
+    for exp in experiences[:4]:
+        role = _esc(exp.get("role")) or "Poste"
+        company = _esc(exp.get("company")) or "Entreprise"
+        period = " — ".join(
+            _esc(p) for p in [exp.get("start_date"), exp.get("end_date")] if str(p or "").strip()
+        )
+        desc = _esc(exp.get("description"))
+        exp_blocks.append(
+            '<div style="margin-bottom:12px; padding-bottom:10px; border-bottom:1px solid #F1F5F9;">'
+            f'<div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">'
+            f'<span style="font-weight:700; color:#0F172A; font-size:0.92rem;">{role} — <span style="color:#0A6ED1;">{company}</span></span>'
+            f'<span style="font-size:0.8rem; color:#64748B; font-weight:600;">{period}</span>'
+            "</div>"
+            + (f'<p style="margin:5px 0 0 0; font-size:0.86rem; color:#334155; line-height:1.5;">{desc}</p>' if desc else "")
+            + "</div>"
+        )
+
+    sheet_html = (
+        '<div style="max-width:780px; margin:12px auto 0 auto; background:#FFFFFF; border:1px solid #CBD5E1; '
+        'border-top:4px solid #0A6ED1; border-radius:10px; padding:28px 34px; '
+        'box-shadow:0 10px 25px rgba(15,23,42,0.06); color:#1E293B; font-family:inherit;">'
+        '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; '
+        'padding-bottom:14px; border-bottom:1px solid #E2E8F0;">'
+        "<div>"
+        '<div style="font-size:0.72rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#64748B;">Aperçu document • CV optimisé ATS</div>'
+        f'<div style="font-size:1.25rem; font-weight:800; color:#0B192C; margin-top:4px;">{headline}</div>'
+        + (f'<div style="font-size:0.84rem; color:#475569; margin-top:4px;">Cible : <strong>{cible_str}</strong></div>' if cible_str else "")
+        + "</div>"
+        '<div style="text-align:right; font-size:0.78rem; color:#475569;">'
+        f'<div style="font-weight:700; color:#0A6ED1;">{score:.1f} % XAI</div>'
+        f"<div>{page_label}</div>"
+        "</div>"
+        "</div>"
+        '<div style="margin-top:16px;">'
+        '<div style="font-size:0.78rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0B192C; margin-bottom:6px;">Synthèse professionnelle</div>'
+        f'<p style="margin:0; font-size:0.88rem; color:#334155; line-height:1.6;">{summary}</p>'
+        "</div>"
+        + (
+            '<div style="margin-top:16px;">'
+            '<div style="font-size:0.78rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0B192C; margin-bottom:8px;">Compétences clés</div>'
+            f"<div>{skills_chips}</div>"
+            "</div>"
+            if skills_chips
+            else ""
+        )
+        + (
+            '<div style="margin-top:16px;">'
+            '<div style="font-size:0.78rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0B192C; margin-bottom:10px;">Expériences professionnelles</div>'
+            + "".join(exp_blocks)
+            + "</div>"
+            if exp_blocks
+            else ""
+        )
+        + "</div>"
+    )
+    st.markdown(sheet_html, unsafe_allow_html=True)
+
+
+def _render_letter_sheet_preview(tailored: dict[str, Any]) -> None:
+    raw_letter = str(tailored.get("letter_text") or "").strip()
+    if not raw_letter:
+        return
+
+    t_offer = tailored.get("offer") or {}
+    offer_title = _esc(t_offer.get("title")) or "Poste ciblé"
+    offer_company = _esc(t_offer.get("company")) or "Entreprise"
+    offer_location = _esc(t_offer.get("location"))
+
+    blocks = [b.strip() for b in raw_letter.split("\n\n") if b.strip()]
+    cleaned_blocks = [
+        b.replace("**", "").replace("*", "").strip()
+        for b in blocks
+        if not set(b.strip()) <= {"=", "-", "*"}
+    ]
+
+    meta_block = cleaned_blocks[0] if cleaned_blocks else ""
+    body_blocks = cleaned_blocks[1:-1] if len(cleaned_blocks) > 2 else cleaned_blocks[1:]
+    signature_block = cleaned_blocks[-1] if len(cleaned_blocks) > 1 else ""
+
+    body_html = "".join(
+        f'<p style="margin:0 0 11px 0; font-size:0.9rem; color:#1E293B; line-height:1.65; text-align:justify;">{_esc(bp)}</p>'
+        for bp in body_blocks
+    )
+
+    sheet_html = (
+        '<div style="max-width:780px; margin:12px auto 0 auto; background:#FFFFFF; border:1px solid #CBD5E1; '
+        'border-top:4px solid #0F172A; border-radius:10px; padding:30px 36px; '
+        'box-shadow:0 10px 25px rgba(15,23,42,0.06); color:#1E293B; font-family:inherit;">'
+        '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; '
+        'padding-bottom:14px; margin-bottom:18px; border-bottom:1px solid #E2E8F0;">'
+        "<div>"
+        '<div style="font-size:0.72rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#64748B;">Aperçu document • Lettre de motivation</div>'
+        f'<div style="font-size:1.05rem; font-weight:800; color:#0B192C; margin-top:4px;">Candidature — {offer_title}</div>'
+        + (f'<div style="font-size:0.84rem; color:#475569; margin-top:3px;">{_esc(meta_block)}</div>' if meta_block else "")
+        + "</div>"
+        '<div style="text-align:right; font-size:0.84rem; color:#334155;">'
+        f'<div style="font-weight:700; color:#0A6ED1;">{offer_company}</div>'
+        + (f"<div>{offer_location}</div>" if offer_location else "")
+        + "</div>"
+        "</div>"
+        f"{body_html}"
+        + (
+            '<div style="margin-top:18px; padding-top:10px; border-top:1px solid #F1F5F9; text-align:right; '
+            f'font-weight:700; font-size:0.95rem; color:#0B192C;">{_esc(signature_block)}</div>'
+            if signature_block
+            else ""
+        )
+        + "</div>"
+    )
+    st.markdown(sheet_html, unsafe_allow_html=True)
 
 
 def _render_tailored_cv_panel() -> None:
@@ -237,27 +377,14 @@ def _render_tailored_cv_panel() -> None:
 
         t_offer = tailored.get("offer") or {}
         st.markdown(
-            f"### CV Adapté Anti-ATS — {_esc(t_offer.get('title'))} ({_esc(t_offer.get('company'))})"
+            f"### Dossier de candidature prêt — {_esc(t_offer.get('title'))} ({_esc(t_offer.get('company'))})"
         )
-        st.markdown(f"**Titre professionnel adapté :** {_esc(tailored.get('tailored_headline'))}")
-        st.markdown(f"**Résumé ciblé :** {_esc(tailored.get('tailored_summary'))}")
-
-        p_skills = tailored.get("prioritized_skills") or []
-        if p_skills:
-            st.markdown("**Compétences priorisées (issues de votre CV validé) :**")
-            st.markdown(
-                '<div class="eg-skills-wrap">'
-                + "".join(f'<span class="eg-skill-pill">{_esc(s)}</span>' for s in p_skills)
-                + "</div>",
-                unsafe_allow_html=True,
-            )
-
         for note in tailored.get("guardrails") or []:
             st.caption(f"• {_esc(note)}")
 
-        st.markdown("**Télécharger le CV adapté :**")
-        dl_c1, dl_c2, dl_c3, dl_c4 = st.columns([1.2, 1.2, 1.2, 1.0])
-        with dl_c1:
+        st.markdown("**CV adapté (téléchargement & aperçu) :**")
+        cv_c1, cv_c2, cv_c3, cv_c4, cv_c5 = st.columns([1.15, 1.15, 1.15, 1.25, 0.9])
+        with cv_c1:
             docx_b64 = tailored.get("docx_base64")
             if docx_b64:
                 st.download_button(
@@ -268,7 +395,7 @@ def _render_tailored_cv_panel() -> None:
                     use_container_width=True,
                     key="btn_download_tailored_cv_docx",
                 )
-        with dl_c2:
+        with cv_c2:
             pdf_b64 = tailored.get("pdf_base64")
             if pdf_b64:
                 st.download_button(
@@ -279,7 +406,7 @@ def _render_tailored_cv_panel() -> None:
                     use_container_width=True,
                     key="btn_download_tailored_cv_pdf",
                 )
-        with dl_c3:
+        with cv_c3:
             md_text = tailored.get("markdown_content") or ""
             st.download_button(
                 "CV (.md)",
@@ -289,23 +416,25 @@ def _render_tailored_cv_panel() -> None:
                 use_container_width=True,
                 key="btn_download_tailored_cv_md",
             )
-        with dl_c4:
+        with cv_c4:
+            is_cv_prev = st.session_state.get("active_doc_preview") == "cv"
+            if st.button(
+                "Masquer Aperçu CV" if is_cv_prev else "Aperçu CV",
+                use_container_width=True,
+                key="btn_toggle_preview_cv",
+            ):
+                st.session_state["active_doc_preview"] = None if is_cv_prev else "cv"
+                st.rerun()
+        with cv_c5:
             if st.button("Fermer", use_container_width=True, key="btn_close_tailored_cv"):
                 st.session_state.pop("tailored_cv_result", None)
+                st.session_state.pop("active_doc_preview", None)
                 st.rerun()
 
         letter_text = tailored.get("letter_text") or ""
         if letter_text:
-            st.divider()
-            st.markdown("#### Lettre de motivation associée (fidèle au profil validé)")
-            st.text_area(
-                "Aperçu de la lettre de motivation",
-                value=letter_text.strip(),
-                height=190,
-                key="txt_tailored_cover_letter_preview",
-            )
-            st.markdown("**Télécharger la lettre de motivation :**")
-            lc1, lc2, lc3 = st.columns([1.2, 1.2, 1.2])
+            st.markdown("**Lettre de motivation (téléchargement & aperçu) :**")
+            lc1, lc2, lc3, lc4, lc5 = st.columns([1.15, 1.15, 1.15, 1.25, 0.9])
             with lc1:
                 ldocx_b64 = tailored.get("letter_docx_base64")
                 if ldocx_b64:
@@ -337,6 +466,23 @@ def _render_tailored_cv_panel() -> None:
                     use_container_width=True,
                     key="btn_download_letter_md",
                 )
+            with lc4:
+                is_letter_prev = st.session_state.get("active_doc_preview") == "letter"
+                if st.button(
+                    "Masquer Aperçu Lettre" if is_letter_prev else "Aperçu Lettre",
+                    use_container_width=True,
+                    key="btn_toggle_preview_letter",
+                ):
+                    st.session_state["active_doc_preview"] = None if is_letter_prev else "letter"
+                    st.rerun()
+            with lc5:
+                st.empty()
+
+        active_preview = st.session_state.get("active_doc_preview")
+        if active_preview == "cv":
+            _render_cv_sheet_preview(tailored)
+        elif active_preview == "letter" and letter_text:
+            _render_letter_sheet_preview(tailored)
 
 
 def render_matching_view() -> None:
