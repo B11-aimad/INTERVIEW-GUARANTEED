@@ -50,6 +50,26 @@ def _estimate_layout_mode(
     return "one_page"
 
 
+def _to_pdf_latin1(text: str) -> str:
+    replacements = {
+        "’": "'",
+        "‘": "'",
+        "“": '"',
+        "”": '"',
+        "—": "-",
+        "–": "-",
+        "•": "-",
+        "…": "...",
+        "✓": "[OK]",
+        "✕": "[x]",
+        "↔": "<->",
+    }
+    cleaned = str(text or "")
+    for src, dst in replacements.items():
+        cleaned = cleaned.replace(src, dst)
+    return cleaned.encode("latin-1", errors="replace").decode("latin-1")
+
+
 def _build_docx_bytes(
     tailored_headline: str,
     tailored_summary: str,
@@ -190,26 +210,6 @@ def _build_docx_bytes(
     return buf.getvalue()
 
 
-def _to_pdf_latin1(text: str) -> str:
-    replacements = {
-        "’": "'",
-        "‘": "'",
-        "“": '"',
-        "”": '"',
-        "—": "-",
-        "–": "-",
-        "•": "-",
-        "…": "...",
-        "✓": "[OK]",
-        "✕": "[x]",
-        "↔": "<->",
-    }
-    cleaned = str(text or "")
-    for src, dst in replacements.items():
-        cleaned = cleaned.replace(src, dst)
-    return cleaned.encode("latin-1", errors="replace").decode("latin-1")
-
-
 def _build_pdf_bytes(
     tailored_headline: str,
     tailored_summary: str,
@@ -324,6 +324,153 @@ def _build_pdf_bytes(
     return str(raw_out).encode("latin-1", errors="replace")
 
 
+def _build_cover_letter_docx_bytes(
+    tailored_headline: str,
+    offer: dict[str, Any],
+    paragraphs: list[str],
+) -> bytes | None:
+    try:
+        from docx import Document  # type: ignore
+        from docx.shared import Inches, Pt, RGBColor  # type: ignore
+    except Exception:
+        return None
+
+    doc = Document()
+    for section in doc.sections:
+        section.top_margin = Inches(0.75)
+        section.bottom_margin = Inches(0.75)
+        section.left_margin = Inches(0.80)
+        section.right_margin = Inches(0.80)
+
+    normal_style = doc.styles["Normal"]
+    normal_style.font.name = "Calibri"
+    normal_style.font.size = Pt(10.5)
+    normal_style.font.color.rgb = RGBColor(30, 41, 59)
+
+    role_p = doc.add_paragraph()
+    role_run = role_p.add_run(tailored_headline)
+    role_run.bold = True
+    role_run.font.size = Pt(13)
+    role_run.font.color.rgb = RGBColor(10, 110, 209)
+
+    subj_p = doc.add_paragraph()
+    subj_run = subj_p.add_run(
+        f"Objet : Candidature — {_norm(offer.get('title')) or 'Poste'} ({_norm(offer.get('company')) or 'Entreprise'})"
+    )
+    subj_run.bold = True
+    subj_run.font.size = Pt(10.5)
+    subj_run.font.color.rgb = RGBColor(11, 25, 44)
+
+    for para in paragraphs:
+        p = doc.add_paragraph(para)
+        p.paragraph_format.space_before = Pt(2)
+        p.paragraph_format.space_after = Pt(6)
+        p.paragraph_format.line_spacing = 1.18
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _build_cover_letter_pdf_bytes(
+    tailored_headline: str,
+    offer: dict[str, Any],
+    paragraphs: list[str],
+) -> bytes | None:
+    try:
+        from fpdf import FPDF  # type: ignore
+    except Exception:
+        return None
+
+    pdf = FPDF(format="A4")
+    pdf.set_auto_page_break(auto=True, margin=18)
+    pdf.set_margins(left=18, top=18, right=18)
+    pdf.add_page()
+    usable_w = pdf.w - pdf.l_margin - pdf.r_margin
+
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_text_color(10, 110, 209)
+    pdf.multi_cell(usable_w, 6, _to_pdf_latin1(tailored_headline))
+
+    pdf.ln(2)
+    pdf.set_font("Helvetica", "B", 10.5)
+    pdf.set_text_color(11, 25, 44)
+    objet = (
+        f"Objet : Candidature - {_norm(offer.get('title')) or 'Poste'} "
+        f"({_norm(offer.get('company')) or 'Entreprise'})"
+    )
+    pdf.multi_cell(usable_w, 5.5, _to_pdf_latin1(objet))
+    pdf.ln(4)
+
+    pdf.set_font("Helvetica", "", 10.2)
+    pdf.set_text_color(30, 41, 59)
+    for para in paragraphs:
+        pdf.multi_cell(usable_w, 5.4, _to_pdf_latin1(para))
+        pdf.ln(3.5)
+
+    raw_out = pdf.output(dest="S")
+    if isinstance(raw_out, (bytes, bytearray)):
+        return bytes(raw_out)
+    return str(raw_out).encode("latin-1", errors="replace")
+
+
+def build_cover_letter_payload(
+    offer: dict[str, Any],
+    tailored_headline: str,
+    prioritized_skills: list[str],
+    highlighted_experiences: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Génère une lettre de motivation fidèle au profil validé sans aucune hallucination."""
+    offer_title = _norm(offer.get("title")) or "le poste proposé"
+    offer_company = _norm(offer.get("company")) or "votre entreprise"
+    top_skills = prioritized_skills[:4]
+    skills_phrase = ", ".join(top_skills) if top_skills else "les compétences de mon profil validé"
+
+    top_exp_phrase = ""
+    if highlighted_experiences:
+        first_exp = highlighted_experiences[0]
+        exp_role = _norm(first_exp.get("role"))
+        exp_company = _norm(first_exp.get("company"))
+        if exp_role and exp_company:
+            top_exp_phrase = (
+                f" Mon expérience en tant que {exp_role} chez {exp_company} a renforcé ma maîtrise "
+                f"opérationnelle de ces enjeux."
+            )
+        elif exp_role:
+            top_exp_phrase = f" Mon expérience en tant que {exp_role} a consolidé ma pratique sur ces sujets."
+
+    paragraphs = [
+        "Madame, Monsieur,",
+        (
+            f"Je vous adresse ma candidature pour le poste de {offer_title} au sein de {offer_company}. "
+            f"Mon parcours, centré sur {skills_phrase}, s'inscrit directement dans les exigences de cette mission."
+        ),
+        (
+            f"Au fil de mon parcours validé, j'ai développé des acquis concrets autour de {skills_phrase}.{top_exp_phrase} "
+            f"Je m'appuie exclusivement sur mes réalisations vérifiées afin d'apporter une contribution fiable et structurée."
+        ),
+        (
+            f"Je serais ravi d'échanger avec vous lors d'un entretien afin de présenter comment mon profil peut accompagner "
+            f"les objectifs de {offer_company} sur le poste de {offer_title}."
+        ),
+        "Je vous prie d'agréer, Madame, Monsieur, l'expression de mes salutations distinguées.",
+    ]
+    letter_text = "\n\n".join(paragraphs) + "\n"
+
+    docx_bytes = _build_cover_letter_docx_bytes(tailored_headline, offer, paragraphs)
+    pdf_bytes = _build_cover_letter_pdf_bytes(tailored_headline, offer, paragraphs)
+    safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", f"Lettre_Motivation_{offer_title}_{offer_company}").strip("_")[:60] or "Lettre_Motivation"
+
+    return {
+        "letter_text": letter_text,
+        "letter_filename": f"{safe_slug}.md",
+        "letter_docx_base64": base64.b64encode(docx_bytes).decode("ascii") if docx_bytes else None,
+        "letter_docx_filename": f"{safe_slug}.docx" if docx_bytes else None,
+        "letter_pdf_base64": base64.b64encode(pdf_bytes).decode("ascii") if pdf_bytes else None,
+        "letter_pdf_filename": f"{safe_slug}.pdf" if pdf_bytes else None,
+    }
+
+
 def tailor_cv_to_offer(
     profile: dict[str, Any],
     offer: dict[str, Any],
@@ -331,7 +478,8 @@ def tailor_cv_to_offer(
 ) -> dict[str, Any]:
     """
     Adapte et réorganise un CV validé selon une offre sélectionnée (format anti-ATS,
-    1 page par défaut ou 2 pages si le profil est détaillé) sans aucune hallucination.
+    1 page par défaut ou 2 pages si le profil est détaillé) et génère la lettre de motivation
+    associée sans aucune hallucination.
     """
     match_info = compute_xai_match(profile, offer)
     matched_skills_raw = [str(s) for s in (match_info.get("matched_skills") or []) if str(s).strip()]
@@ -490,6 +638,12 @@ def tailor_cv_to_offer(
         offer=offer,
         layout_mode=layout_mode,
     )
+    cover_letter = build_cover_letter_payload(
+        offer=offer,
+        tailored_headline=tailored_headline,
+        prioritized_skills=prioritized_skills,
+        highlighted_experiences=highlighted_experiences,
+    )
 
     safe_slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", f"CV_ATS_{offer_title}_{offer_company}").strip("_")[:60] or "CV_ATS_adapte"
 
@@ -517,4 +671,5 @@ def tailor_cv_to_offer(
         "docx_filename": f"{safe_slug}.docx" if docx_bytes else None,
         "pdf_base64": base64.b64encode(pdf_bytes).decode("ascii") if pdf_bytes else None,
         "pdf_filename": f"{safe_slug}.pdf" if pdf_bytes else None,
+        **cover_letter,
     }
