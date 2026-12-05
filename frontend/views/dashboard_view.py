@@ -11,6 +11,7 @@ from services.api_client import (
     delete_my_profile,
     get_me,
     get_my_profile,
+    parse_my_cv,
     update_me,
     update_my_profile,
     update_my_subscription,
@@ -255,7 +256,7 @@ def _render_profile_showcase(profile_data: dict[str, Any]) -> None:
                 unsafe_allow_html=True,
             )
     else:
-        st.caption("Aucune expérience ajoutée. Utilisez le formulaire ci-dessous pour compléter votre parcours.")
+        st.caption("Aucune expérience ajoutée. Utilisez le formulaire ci-dessous ou importez un CV pour pré-remplir.")
 
     col_edu, col_lang = st.columns([1.4, 1.0])
     with col_edu:
@@ -303,21 +304,94 @@ def _render_profile_showcase(profile_data: dict[str, Any]) -> None:
             st.caption("Aucune langue renseignée.")
 
 
+def _render_inline_cv_importer(token: str, user_key: str) -> None:
+    """Permet d'importer un fichier CV (.pdf/.docx) ou du texte et de pré-remplir le profil sur place."""
+    with st.expander("Importer / Mettre à jour le profil depuis un CV (PDF, DOCX ou Texte)", expanded=False):
+        st.caption(
+            "L'extraction pré-remplit vos champs sur place et repasse le profil en statut "
+            "« Validation humaine requise » afin que vous puissiez vérifier avant validation."
+        )
+        imp_file = st.file_uploader(
+            "Fichier CV (.pdf ou .docx — max 5 Mo)",
+            type=["pdf", "docx"],
+            key=f"dash_cv_file_{user_key}",
+        )
+        imp_text = st.text_area(
+            "Ou coller le texte du CV",
+            height=110,
+            placeholder="Collez ici le texte de votre CV pour mettre à jour et pré-remplir votre profil...",
+            key=f"dash_cv_text_{user_key}",
+        )
+
+        st.markdown('<div class="eg-btn-primary-blue">', unsafe_allow_html=True)
+        import_clicked = st.button(
+            "Extraire et pré-remplir le profil",
+            type="primary",
+            use_container_width=True,
+            key=f"btn_dash_parse_cv_{user_key}",
+        )
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        if import_clicked:
+            if st.session_state.get("agent_state") == "ARRETE":
+                st.warning("L'agent est à l'état ARRETE suite à l'obtention d'un entretien.")
+            elif imp_file is None and not (imp_text or "").strip():
+                st.info("Veuillez choisir un fichier (.pdf / .docx) ou coller le texte de votre CV.")
+            else:
+                file_bytes = imp_file.getvalue() if imp_file is not None else None
+                filename = imp_file.name if imp_file is not None else None
+
+                with st.spinner("Analyse du CV et pré-remplissage du profil en cours..."):
+                    ok, data, msg = parse_my_cv(
+                        token,
+                        file_bytes=file_bytes,
+                        filename=filename,
+                        cv_text=imp_text,
+                    )
+
+                if ok and isinstance(data, dict):
+                    profile_data = data.get("profile") or {}
+                    st.session_state.cv_payload = {
+                        "filename": filename or "texte_colle.txt",
+                        "size_bytes": imp_file.size if imp_file else len((imp_text or "").encode("utf-8")),
+                        "has_text": bool((imp_text or "").strip()),
+                        "human_validated": bool(profile_data.get("is_validated", False)),
+                        "parsing_meta": data.get("parsing_meta") or {},
+                        "profile": profile_data,
+                    }
+                    st.session_state.dashboard_notice = (
+                        f"{msg} Vérifiez les champs pré-remplis ci-dessous puis cliquez sur « Valider mon profil »."
+                    )
+                    st.rerun()
+                else:
+                    st.error(msg)
+
+
 def render_profile_section(token: str, user_key: str = "user") -> None:
+    notice = st.session_state.pop("dashboard_notice", None)
+    if notice:
+        st.success(notice)
+
     p_ok, profile_data, p_msg = get_my_profile(token)
     if not p_ok or not isinstance(profile_data, dict):
         st.error(p_msg or "Impossible de charger le profil candidat.")
         return
 
+    # 1. Import / pré-remplissage direct depuis le Dashboard (sans redirection vers home)
+    _render_inline_cv_importer(token, user_key=user_key)
+
+    # 2. Présentation structurée et professionnelle du profil
     _render_profile_showcase(profile_data)
 
     is_validated = bool(profile_data.get("is_validated"))
 
-    v_col1, v_col2 = st.columns(2)
+    # 3. Boutons alignés côte à côte : Valider mon profil / Réinitialiser le profil
+    st.markdown('<div class="eg-aligned-btns">', unsafe_allow_html=True)
+    v_col1, v_col2 = st.columns(2, gap="medium")
     with v_col1:
         st.markdown('<div class="eg-btn-primary-blue">', unsafe_allow_html=True)
         if st.button(
-            "Valider mon profil (Contrôle Humain)",
+            "Valider mon profil",
             type="primary",
             use_container_width=True,
             disabled=is_validated,
@@ -326,7 +400,7 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
             v_ok, _, v_msg = validate_my_profile(token, True)
             if v_ok:
                 st.session_state.cv_payload = None
-                st.success(v_msg)
+                st.session_state.dashboard_notice = v_msg
                 st.rerun()
             else:
                 st.error(v_msg)
@@ -341,11 +415,13 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
             d_ok, d_msg = delete_my_profile(token)
             if d_ok:
                 st.session_state.cv_payload = None
-                st.success(d_msg)
+                st.session_state.dashboard_notice = d_msg
                 st.rerun()
             else:
                 st.error(d_msg)
+    st.markdown("</div>", unsafe_allow_html=True)
 
+    # 4. Formulaire d'édition / modification structuré
     prefs = profile_data.get("preferences") if isinstance(profile_data.get("preferences"), dict) else {}
 
     exp_lines: list[str] = []
@@ -384,7 +460,7 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
         level = _clean_str(lg.get("level"), max_len=100)
         lang_lines.append(f"{name} | {level}" if level else name)
 
-    with st.expander("Modifier les informations de mon profil", expanded=not is_validated):
+    with st.expander("Modifier / Mettre à jour les champs du profil", expanded=not is_validated):
         with st.form(f"candidate_profile_form_{user_key}"):
             headline = st.text_input(
                 "Titre du profil",
@@ -462,7 +538,7 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
                 u_ok, _, u_msg = update_my_profile(token, payload)
                 if u_ok:
                     st.session_state.cv_payload = None
-                    st.success(u_msg)
+                    st.session_state.dashboard_notice = u_msg
                     st.rerun()
                 else:
                     st.error(u_msg)
@@ -535,10 +611,11 @@ def render_dashboard_view(set_token_fn, logout_fn) -> None:
                 unsafe_allow_html=True,
             )
 
-            c1, c2 = st.columns(2)
+            st.markdown('<div class="eg-aligned-btns">', unsafe_allow_html=True)
+            c1, c2 = st.columns(2, gap="medium")
             with c1:
                 if st.button(
-                    "Importer / Mettre à jour mon CV",
+                    "Accueil GARANT.AI",
                     use_container_width=True,
                     key=f"btn_dash_go_home_{user_key}",
                 ):
@@ -553,6 +630,7 @@ def render_dashboard_view(set_token_fn, logout_fn) -> None:
                     st.session_state.cv_payload = None
                     logout_fn()
                     st.rerun()
+            st.markdown("</div>", unsafe_allow_html=True)
 
             st.divider()
             st.markdown("### Profil Candidat")

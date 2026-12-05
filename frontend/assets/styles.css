@@ -576,6 +576,24 @@ button[data-testid="stBaseButton-primary"]:hover * {
     padding: 16px 20px;
     color: #475569;
 }
+/* Alignement rigoureux des boutons côte à côte dans le Dashboard */
+.eg-aligned-btns [data-testid="stHorizontalBlock"] {
+    align-items: stretch !important;
+}
+
+.eg-aligned-btns [data-testid="stHorizontalBlock"] > div {
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+.eg-aligned-btns .stButton,
+.eg-aligned-btns .stButton > button,
+.eg-aligned-btns .eg-btn-primary-blue,
+.eg-aligned-btns .eg-btn-primary-blue > div,
+.eg-aligned-btns .eg-btn-primary-blue button {
+    height: 100% !important;
+    min-height: 42px !important;
+}
 
 @media (max-width: 768px) {
     .eg-fixed-header {
