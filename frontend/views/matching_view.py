@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 from typing import Any
+from urllib.parse import quote_plus
 
 import streamlit as st
 
@@ -12,6 +13,14 @@ def _esc(val: Any) -> str:
     if val is None:
         return ""
     return html.escape(str(val).strip(), quote=True)
+
+
+def _safe_external_url(url: Any, title: str = "", company: str = "", location: str = "") -> str:
+    raw = str(url or "").strip()
+    if raw.startswith(("http://", "https://")):
+        return html.escape(raw, quote=True)
+    q = quote_plus(" ".join(p for p in (title, company, location) if p).strip())
+    return f"https://www.google.com/search?q={q}+offre+emploi"
 
 
 def _render_candidate_banner(candidate: dict[str, Any]) -> None:
@@ -28,24 +37,22 @@ def _render_candidate_banner(candidate: dict[str, Any]) -> None:
     if len(skills) > 12:
         skills_preview += f'<span class="eg-skill-pill">+{len(skills) - 12} autres</span>'
 
-    st.markdown(
-        f"""
-        <div class="eg-item-card" style="background:#F8FAFC; margin-bottom:12px;">
-            <div class="eg-item-card-header">
-                <div>
-                    <div class="eg-item-title">Référentiel CV Validé : {headline}</div>
-                    <small style="color:#475569;">
-                        Poste ciblé : <strong>{target_role}</strong> • Ville : <strong>{city}</strong> •
-                        Contrat : <strong>{contract}</strong> • {exp_count} expérience(s)
-                    </small>
-                </div>
-                <span class="eg-status-badge validated">Profil vérifié</span>
-            </div>
-            <div class="eg-skills-wrap">{skills_preview}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    banner_html = (
+        '<div class="eg-item-card" style="background:#F8FAFC; margin-bottom:12px;">'
+        '<div class="eg-item-card-header">'
+        "<div>"
+        f'<div class="eg-item-title">Référentiel CV Validé : {headline}</div>'
+        '<small style="color:#475569;">'
+        f"Poste ciblé : <strong>{target_role}</strong> • Ville : <strong>{city}</strong> • "
+        f"Contrat : <strong>{contract}</strong> • {exp_count} expérience(s)"
+        "</small>"
+        "</div>"
+        '<span class="eg-status-badge validated">Profil vérifié</span>'
+        "</div>"
+        f'<div class="eg-skills-wrap">{skills_preview}</div>'
+        "</div>"
     )
+    st.markdown(banner_html, unsafe_allow_html=True)
 
 
 def _render_offer_card(
@@ -53,11 +60,17 @@ def _render_offer_card(
     match_data: dict[str, Any] | None = None,
     candidate_info: dict[str, Any] | None = None,
 ) -> None:
-    title = _esc(offer.get("title")) or "Poste"
-    company = _esc(offer.get("company")) or "Entreprise"
-    location = _esc(offer.get("location")) or "Localisation non précisée"
+    raw_title = str(offer.get("title") or "Poste").strip()
+    raw_company = str(offer.get("company") or "Entreprise").strip()
+    raw_location = str(offer.get("location") or "Localisation non précisée").strip()
+
+    title = _esc(raw_title)
+    company = _esc(raw_company)
+    location = _esc(raw_location)
     contract = _esc(offer.get("contract_type")) or "Contrat"
     source = _esc(offer.get("source")) or "Catalogue"
+    official_url = _safe_external_url(offer.get("apply_url"), raw_title, raw_company, raw_location)
+
     remote_badge = (
         '<span class="eg-status-badge validated">Télétravail possible</span>'
         if offer.get("remote_allowed")
@@ -120,36 +133,29 @@ def _render_offer_card(
         cand_remote = "Oui" if (candidate_info or {}).get("remote_allowed") else "Non / Sur site"
         offer_remote = "Oui" if offer.get("remote_allowed") else "Non"
 
-        comparison_grid = f"""
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;">
-            <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px;">
-                <div style="font-size:0.78rem; font-weight:700; color:#0A6ED1; margin-bottom:4px;">CE QUE VOTRE CV COUVRE</div>
-                <div class="eg-skills-wrap" style="margin-top:4px;">{matched_html}</div>
-                <div style="margin-top:8px; font-size:0.8rem; color:#475569;">
-                    Préférences CV : <strong>{cand_city}</strong> • <strong>{cand_contract}</strong> • Remote : <strong>{cand_remote}</strong>
-                </div>
-            </div>
-            <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px;">
-                <div style="font-size:0.78rem; font-weight:700; color:#B45309; margin-bottom:4px;">ÉCARTS &amp; CRITÈRES DE L'OFFRE</div>
-                <div style="margin-top:4px;">{missing_html}</div>
-                <div style="margin-top:8px; font-size:0.8rem; color:#475569;">
-                    Offre : <strong>{location}</strong> • <strong>{contract}</strong> • Remote : <strong>{offer_remote}</strong>
-                </div>
-            </div>
-        </div>
-        """
+        comparison_grid = (
+            '<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;">'
+            '<div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px;">'
+            '<div style="font-size:0.78rem; font-weight:700; color:#0A6ED1; margin-bottom:4px;">CE QUE VOTRE CV COUVRE</div>'
+            f'<div class="eg-skills-wrap" style="margin-top:4px;">{matched_html}</div>'
+            f'<div style="margin-top:8px; font-size:0.8rem; color:#475569;">Préférences CV : <strong>{cand_city}</strong> • <strong>{cand_contract}</strong> • Remote : <strong>{cand_remote}</strong></div>'
+            "</div>"
+            '<div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px;">'
+            '<div style="font-size:0.78rem; font-weight:700; color:#B45309; margin-bottom:4px;">ÉCARTS &amp; CRITÈRES DE L\'OFFRE</div>'
+            f'<div style="margin-top:4px;">{missing_html}</div>'
+            f'<div style="margin-top:8px; font-size:0.8rem; color:#475569;">Offre : <strong>{location}</strong> • <strong>{contract}</strong> • Remote : <strong>{offer_remote}</strong></div>'
+            "</div>"
+            "</div>"
+        )
 
         exp_items_html = "".join(f"<li>{_esc(pt)}</li>" for pt in explanations)
-        xai_block = (
-            comparison_grid
-            + (
-                f'<div style="background:#F8FAFC; border-radius:8px; padding:10px 14px; border:1px solid #E2E8F0; margin-top:8px; font-size:0.84rem;">'
-                f'<strong style="color:#0B192C;">Analyse détaillée de la correspondance (XAI) :</strong>'
-                f'<ul style="margin:6px 0 0 18px; padding:0; color:#475569; line-height:1.55;">{exp_items_html}</ul>'
-                f"</div>"
-                if exp_items_html
-                else ""
-            )
+        xai_block = comparison_grid + (
+            f'<div style="background:#F8FAFC; border-radius:8px; padding:10px 14px; border:1px solid #E2E8F0; margin-top:8px; font-size:0.84rem;">'
+            f'<strong style="color:#0B192C;">Analyse détaillée de la correspondance (XAI) :</strong>'
+            f'<ul style="margin:6px 0 0 18px; padding:0; color:#475569; line-height:1.55;">{exp_items_html}</ul>'
+            f"</div>"
+            if exp_items_html
+            else ""
         )
     else:
         req_html = "".join(f'<span class="eg-skill-pill">{_esc(sk)}</span>' for sk in req_skills)
@@ -160,26 +166,32 @@ def _render_offer_card(
             else ""
         )
 
-    st.markdown(
-        f"""
-        <div class="eg-profile-hero-card" style="margin-top:10px;">
-            <div class="eg-profile-hero-top">
-                <div>
-                    <div class="eg-profile-headline">{title}</div>
-                    <div class="eg-item-sub" style="margin-top:2px;">{company} • {location} • {contract} • <span style="color:#64748B;">Source : {source}</span></div>
-                </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-                    {remote_badge}
-                    {score_badge}
-                </div>
-            </div>
-            {f'<p class="eg-profile-summary">{desc}</p>' if desc else ''}
-            {breakdown_block}
-            {xai_block}
-        </div>
-        """,
-        unsafe_allow_html=True,
+    desc_html = f'<p class="eg-profile-summary">{desc}</p>' if desc else ""
+    link_btn_html = (
+        '<div style="margin-top:12px; display:flex; justify-content:flex-end;">'
+        f'<a href="{official_url}" target="_blank" rel="noopener noreferrer" '
+        'style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; '
+        'background:#0A6ED1; color:#FFFFFF; font-size:0.84rem; font-weight:700; text-decoration:none;">'
+        "Voir l&#x27;annonce officielle &#8599;</a>"
+        "</div>"
     )
+
+    card_html = (
+        '<div class="eg-profile-hero-card" style="margin-top:10px;">'
+        '<div class="eg-profile-hero-top">'
+        "<div>"
+        f'<div class="eg-profile-headline">{title}</div>'
+        f'<div class="eg-item-sub" style="margin-top:2px;">{company} • {location} • {contract} • <span style="color:#64748B;">Source : {source}</span></div>'
+        "</div>"
+        f'<div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">{remote_badge}{score_badge}</div>'
+        "</div>"
+        f"{desc_html}"
+        f"{breakdown_block}"
+        f"{xai_block}"
+        f"{link_btn_html}"
+        "</div>"
+    )
+    st.markdown(card_html, unsafe_allow_html=True)
 
 
 def render_matching_view() -> None:
@@ -333,6 +345,12 @@ def render_matching_view() -> None:
                         key="custom_offer_location",
                     )
 
+                custom_url = st.text_input(
+                    "Lien vers l'annonce officielle (optionnel)",
+                    placeholder="https://...",
+                    key="custom_offer_apply_url",
+                )
+
                 custom_raw = st.text_area(
                     "Texte complet de l'offre d'emploi",
                     height=175,
@@ -360,6 +378,7 @@ def render_matching_view() -> None:
                                 title=custom_title,
                                 company=custom_company,
                                 location=custom_location,
+                                apply_url=custom_url,
                             )
                         if c_ok and isinstance(c_data, dict):
                             st.session_state.matching_mode = "evaluated"
