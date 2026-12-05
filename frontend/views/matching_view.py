@@ -5,7 +5,7 @@ from typing import Any
 
 import streamlit as st
 
-from services.api_client import evaluate_matches, get_offers
+from services.api_client import evaluate_custom_offer, evaluate_matches, get_offers
 
 
 def _esc(val: Any) -> str:
@@ -14,11 +14,50 @@ def _esc(val: Any) -> str:
     return html.escape(str(val).strip(), quote=True)
 
 
-def _render_offer_card(offer: dict[str, Any], match_data: dict[str, Any] | None = None) -> None:
+def _render_candidate_banner(candidate: dict[str, Any]) -> None:
+    if not isinstance(candidate, dict):
+        return
+    headline = _esc(candidate.get("headline")) or "Profil candidat validé"
+    skills = candidate.get("skills") or []
+    target_role = _esc(candidate.get("target_role")) or "Non précisé"
+    city = _esc(candidate.get("city")) or "Toutes villes"
+    contract = _esc(candidate.get("contract_type")) or "Tout contrat"
+    exp_count = int(candidate.get("experiences_count") or 0)
+
+    skills_preview = "".join(f'<span class="eg-skill-pill">{_esc(s)}</span>' for s in skills[:12])
+    if len(skills) > 12:
+        skills_preview += f'<span class="eg-skill-pill">+{len(skills) - 12} autres</span>'
+
+    st.markdown(
+        f"""
+        <div class="eg-item-card" style="background:#F8FAFC; margin-bottom:12px;">
+            <div class="eg-item-card-header">
+                <div>
+                    <div class="eg-item-title">Référentiel CV Validé : {headline}</div>
+                    <small style="color:#475569;">
+                        Poste ciblé : <strong>{target_role}</strong> • Ville : <strong>{city}</strong> •
+                        Contrat : <strong>{contract}</strong> • {exp_count} expérience(s)
+                    </small>
+                </div>
+                <span class="eg-status-badge validated">Profil vérifié</span>
+            </div>
+            <div class="eg-skills-wrap">{skills_preview}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _render_offer_card(
+    offer: dict[str, Any],
+    match_data: dict[str, Any] | None = None,
+    candidate_info: dict[str, Any] | None = None,
+) -> None:
     title = _esc(offer.get("title")) or "Poste"
     company = _esc(offer.get("company")) or "Entreprise"
     location = _esc(offer.get("location")) or "Localisation non précisée"
     contract = _esc(offer.get("contract_type")) or "Contrat"
+    source = _esc(offer.get("source")) or "Catalogue"
     remote_badge = (
         '<span class="eg-status-badge validated">Télétravail possible</span>'
         if offer.get("remote_allowed")
@@ -38,8 +77,17 @@ def _render_offer_card(offer: dict[str, Any], match_data: dict[str, Any] | None 
         e_score = breakdown.get("experience_score", 0.0)
         c_score = breakdown.get("context_score", 0.0)
 
-        badge_cls = "validated" if global_score >= 70.0 else "pending"
-        score_badge = f'<span class="eg-status-badge {badge_cls}">Score XAI : {global_score:.1f} %</span>'
+        if global_score >= 75.0:
+            badge_cls = "validated"
+            verdict = "Forte correspondance"
+        elif global_score >= 55.0:
+            badge_cls = "pending"
+            verdict = "Correspondance modérée"
+        else:
+            badge_cls = "pending"
+            verdict = "Écart important"
+
+        score_badge = f'<span class="eg-status-badge {badge_cls}">{verdict} • {global_score:.1f} %</span>'
 
         breakdown_block = (
             '<div style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px;">'
@@ -53,34 +101,55 @@ def _render_offer_card(offer: dict[str, Any], match_data: dict[str, Any] | None 
         missing = match_data.get("missing_skills") or []
         explanations = match_data.get("explanation") or []
 
-        matched_html = "".join(f'<span class="eg-skill-pill">✓ {_esc(sk)}</span>' for sk in matched)
-        missing_html = "".join(
-            f'<span class="eg-lang-pill" style="border-color:#FCA5A5; background:#FEF2F2; color:#991B1B;">✕ {_esc(sk)}</span>'
-            for sk in missing
+        matched_html = (
+            "".join(f'<span class="eg-skill-pill">✓ {_esc(sk)}</span>' for sk in matched)
+            if matched
+            else '<span style="color:#64748B; font-size:0.82rem;">Aucune compétence commune directe.</span>'
         )
-        exp_items_html = "".join(f"<li>{_esc(pt)}</li>" for pt in explanations)
+        missing_html = (
+            "".join(
+                f'<span class="eg-lang-pill" style="border-color:#FCA5A5; background:#FEF2F2; color:#991B1B;">✕ {_esc(sk)}</span>'
+                for sk in missing
+            )
+            if missing
+            else '<span style="color:#047857; font-size:0.82rem; font-weight:600;">Toutes les compétences requises sont couvertes.</span>'
+        )
 
+        cand_city = _esc((candidate_info or {}).get("city")) or "Toutes villes"
+        cand_contract = _esc((candidate_info or {}).get("contract_type")) or "Tout contrat"
+        cand_remote = "Oui" if (candidate_info or {}).get("remote_allowed") else "Non / Sur site"
+        offer_remote = "Oui" if offer.get("remote_allowed") else "Non"
+
+        comparison_grid = f"""
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px;">
+            <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:0.78rem; font-weight:700; color:#0A6ED1; margin-bottom:4px;">CE QUE VOTRE CV COUVRE</div>
+                <div class="eg-skills-wrap" style="margin-top:4px;">{matched_html}</div>
+                <div style="margin-top:8px; font-size:0.8rem; color:#475569;">
+                    Préférences CV : <strong>{cand_city}</strong> • <strong>{cand_contract}</strong> • Remote : <strong>{cand_remote}</strong>
+                </div>
+            </div>
+            <div style="background:#FFFFFF; border:1px solid #E2E8F0; border-radius:8px; padding:10px 12px;">
+                <div style="font-size:0.78rem; font-weight:700; color:#B45309; margin-bottom:4px;">ÉCARTS &amp; CRITÈRES DE L'OFFRE</div>
+                <div style="margin-top:4px;">{missing_html}</div>
+                <div style="margin-top:8px; font-size:0.8rem; color:#475569;">
+                    Offre : <strong>{location}</strong> • <strong>{contract}</strong> • Remote : <strong>{offer_remote}</strong>
+                </div>
+            </div>
+        </div>
+        """
+
+        exp_items_html = "".join(f"<li>{_esc(pt)}</li>" for pt in explanations)
         xai_block = (
-            '<div style="margin-top:10px; font-size:0.84rem;">'
+            comparison_grid
             + (
-                f'<div style="margin-bottom:6px;"><strong style="color:#0B192C;">Compétences validées alignées :</strong><div class="eg-skills-wrap">{matched_html}</div></div>'
-                if matched_html
-                else ""
-            )
-            + (
-                f'<div style="margin-bottom:6px;"><strong style="color:#0B192C;">Écarts détectés :</strong><div style="margin-top:4px;">{missing_html}</div></div>'
-                if missing_html
-                else ""
-            )
-            + (
-                f'<div style="background:#F8FAFC; border-radius:8px; padding:10px 14px; border:1px solid #E2E8F0;">'
-                f'<strong style="color:#0B192C;">Justification explicable (XAI) :</strong>'
-                f'<ul style="margin:6px 0 0 18px; padding:0; color:#475569; line-height:1.5;">{exp_items_html}</ul>'
+                f'<div style="background:#F8FAFC; border-radius:8px; padding:10px 14px; border:1px solid #E2E8F0; margin-top:8px; font-size:0.84rem;">'
+                f'<strong style="color:#0B192C;">Analyse détaillée de la correspondance (XAI) :</strong>'
+                f'<ul style="margin:6px 0 0 18px; padding:0; color:#475569; line-height:1.55;">{exp_items_html}</ul>'
                 f"</div>"
                 if exp_items_html
                 else ""
             )
-            + "</div>"
         )
     else:
         req_html = "".join(f'<span class="eg-skill-pill">{_esc(sk)}</span>' for sk in req_skills)
@@ -97,7 +166,7 @@ def _render_offer_card(offer: dict[str, Any], match_data: dict[str, Any] | None 
             <div class="eg-profile-hero-top">
                 <div>
                     <div class="eg-profile-headline">{title}</div>
-                    <div class="eg-item-sub" style="margin-top:2px;">{company} • {location} • {contract}</div>
+                    <div class="eg-item-sub" style="margin-top:2px;">{company} • {location} • {contract} • <span style="color:#64748B;">Source : {source}</span></div>
                 </div>
                 <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
                     {remote_badge}
@@ -114,7 +183,7 @@ def _render_offer_card(offer: dict[str, Any], match_data: dict[str, Any] | None 
 
 
 def render_matching_view() -> None:
-    st.markdown('<div class="eg-center-heading">Offres &amp; Matching Explicable (XAI)</div>', unsafe_allow_html=True)
+    st.markdown('<div class="eg-center-heading">Correspondance CV &amp; Offres (XAI)</div>', unsafe_allow_html=True)
 
     token = st.session_state.get("jwt_token")
     if not token:
@@ -134,113 +203,197 @@ def render_matching_view() -> None:
         with st.container(border=True):
             st.markdown(
                 '<div class="eg-step-pill" style="text-align:left;">'
-                "<strong>Pondération hybride XAI :</strong> "
-                "<strong>45 %</strong> Compétences &amp; stack validés • "
+                "<strong>Modèle explicable GARANT.AI :</strong> "
+                "<strong>45 %</strong> Compétences validées • "
                 "<strong>35 %</strong> Expérience &amp; durée • "
                 "<strong>20 %</strong> Contexte, localisation &amp; préférences"
                 "</div>",
                 unsafe_allow_html=True,
             )
 
-            f1, f2, f3 = st.columns([2.2, 1.8, 1.5])
-            with f1:
-                query = st.text_input(
-                    "Mot-clé / Métier / Stack",
-                    placeholder="Ex: Python, Data, FastAPI, SQL...",
-                    key="matching_filter_query",
+            tab_collect, tab_paste = st.tabs([
+                "Offres collectées (Multi-sources & Catalogue)",
+                "Coller une offre externe (LinkedIn, Rekrute, Indeed...)",
+            ])
+
+            with tab_collect:
+                f1, f2, f3 = st.columns([2.2, 1.8, 1.5])
+                with f1:
+                    query = st.text_input(
+                        "Mot-clé / Métier / Stack",
+                        placeholder="Ex: Python, Data, FastAPI, SQL...",
+                        key="matching_filter_query",
+                    )
+                with f2:
+                    location = st.text_input(
+                        "Ville / Zone",
+                        placeholder="Ex: Casablanca, Rabat, Agadir, Remote...",
+                        key="matching_filter_location",
+                    )
+                with f3:
+                    contract_type = st.selectbox(
+                        "Type de contrat",
+                        ["Tous", "CDI", "Stage", "CDD", "Freelance"],
+                        key="matching_filter_contract",
+                    )
+
+                opt1, opt2 = st.columns([1.5, 2.5])
+                with opt1:
+                    remote_only = st.checkbox("Télétravail uniquement", key="matching_filter_remote")
+                with opt2:
+                    force_refresh = st.checkbox("Actualiser la collecte externe", key="matching_force_refresh")
+
+                st.markdown('<div class="eg-aligned-btns">', unsafe_allow_html=True)
+                b1, b2, b3 = st.columns([2.3, 1.5, 1.2], gap="medium")
+                with b1:
+                    st.markdown('<div class="eg-btn-primary-blue">', unsafe_allow_html=True)
+                    run_match = st.button(
+                        "Afficher la correspondance CV ↔ Offres",
+                        type="primary",
+                        use_container_width=True,
+                        key="btn_run_xai_matching",
+                    )
+                    st.markdown("</div>", unsafe_allow_html=True)
+                with b2:
+                    load_catalog = st.button(
+                        "Parcourir les offres",
+                        use_container_width=True,
+                        key="btn_load_offers_catalog",
+                    )
+                with b3:
+                    if st.button(
+                        "Mon Profil",
+                        use_container_width=True,
+                        key="btn_matching_go_dashboard",
+                    ):
+                        st.session_state.active_view = "dashboard"
+                        st.rerun()
+                st.markdown("</div>", unsafe_allow_html=True)
+
+                if run_match:
+                    with st.spinner("Collecte des offres et calcul de la correspondance XAI..."):
+                        ok, data, msg = evaluate_matches(
+                            token,
+                            query=query,
+                            location=location,
+                            contract_type=contract_type,
+                            remote_only=remote_only,
+                            force_refresh=force_refresh,
+                        )
+                    if ok and isinstance(data, dict):
+                        st.session_state.matching_mode = "evaluated"
+                        st.session_state.matching_payload = data
+                        st.success(msg)
+                    else:
+                        st.session_state.matching_payload = None
+                        st.error(msg)
+                        if "Validation humaine requise" in msg or "Aucun profil candidat" in msg:
+                            if st.button("Valider mon profil dans le Dashboard", key="btn_go_validate_from_match"):
+                                st.session_state.active_view = "dashboard"
+                                st.rerun()
+
+                elif load_catalog:
+                    with st.spinner("Chargement des offres disponibles..."):
+                        ok, data, msg = get_offers(
+                            token,
+                            query=query,
+                            location=location,
+                            contract_type=contract_type,
+                            remote_only=remote_only,
+                            force_refresh=force_refresh,
+                        )
+                    if ok and isinstance(data, dict):
+                        st.session_state.matching_mode = "catalog"
+                        st.session_state.matching_payload = data
+                    else:
+                        st.error(msg)
+
+            with tab_paste:
+                st.caption(
+                    "Copiez l'annonce depuis une plateforme d'emploi et collez son contenu ci-dessous "
+                    "pour afficher immédiatement la correspondance détaillée avec votre CV validé."
                 )
-            with f2:
-                location = st.text_input(
-                    "Ville",
-                    placeholder="Ex: Casablanca, Rabat, Agadir...",
-                    key="matching_filter_location",
-                )
-            with f3:
-                contract_type = st.selectbox(
-                    "Type de contrat",
-                    ["Tous", "CDI", "Stage", "CDD", "Freelance"],
-                    key="matching_filter_contract",
+                p_c1, p_c2, p_c3 = st.columns([2, 1.5, 1.5])
+                with p_c1:
+                    custom_title = st.text_input(
+                        "Intitulé du poste (optionnel)",
+                        placeholder="Ex: Data Scientist Python",
+                        key="custom_offer_title",
+                    )
+                with p_c2:
+                    custom_company = st.text_input(
+                        "Entreprise (optionnel)",
+                        placeholder="Ex: Atlas Data...",
+                        key="custom_offer_company",
+                    )
+                with p_c3:
+                    custom_location = st.text_input(
+                        "Ville (optionnel)",
+                        placeholder="Ex: Casablanca, Agadir, Remote...",
+                        key="custom_offer_location",
+                    )
+
+                custom_raw = st.text_area(
+                    "Texte complet de l'offre d'emploi",
+                    height=175,
+                    placeholder="Collez ici la description du poste, les missions et les compétences demandées...",
+                    key="custom_offer_raw_text",
                 )
 
-            remote_only = st.checkbox("Télétravail uniquement", key="matching_filter_remote")
-
-            st.markdown('<div class="eg-aligned-btns">', unsafe_allow_html=True)
-            b1, b2, b3 = st.columns([2.2, 1.5, 1.3], gap="medium")
-            with b1:
                 st.markdown('<div class="eg-btn-primary-blue">', unsafe_allow_html=True)
-                run_match = st.button(
-                    "Lancer le Matching XAI",
+                eval_custom_btn = st.button(
+                    "Analyser la correspondance CV ↔ Offre collée",
                     type="primary",
                     use_container_width=True,
-                    key="btn_run_xai_matching",
+                    key="btn_evaluate_custom_offer",
                 )
                 st.markdown("</div>", unsafe_allow_html=True)
-            with b2:
-                load_catalog = st.button(
-                    "Voir les offres",
-                    use_container_width=True,
-                    key="btn_load_offers_catalog",
-                )
-            with b3:
-                if st.button(
-                    "Mon Profil",
-                    use_container_width=True,
-                    key="btn_matching_go_dashboard",
-                ):
-                    st.session_state.active_view = "dashboard"
-                    st.rerun()
-            st.markdown("</div>", unsafe_allow_html=True)
 
-            if run_match:
-                with st.spinner("Calcul des scores XAI (45 % / 35 % / 20 %) en cours..."):
-                    ok, data, msg = evaluate_matches(
-                        token,
-                        query=query,
-                        location=location,
-                        contract_type=contract_type,
-                        remote_only=remote_only,
-                    )
-                if ok and isinstance(data, dict):
-                    st.session_state.matching_mode = "evaluated"
-                    st.session_state.matching_payload = data
-                    st.success(msg)
-                else:
-                    st.session_state.matching_payload = None
-                    st.error(msg)
-                    if "Validation humaine requise" in msg or "Aucun profil candidat" in msg:
-                        if st.button("Aller valider mon profil dans le Dashboard", key="btn_go_validate_from_match"):
-                            st.session_state.active_view = "dashboard"
-                            st.rerun()
+                if eval_custom_btn:
+                    if len((custom_raw or "").strip()) < 20:
+                        st.warning("Veuillez coller le texte complet de l'offre (au moins 20 caractères).")
+                    else:
+                        with st.spinner("Extraction des exigences et analyse de correspondance..."):
+                            c_ok, c_data, c_msg = evaluate_custom_offer(
+                                token,
+                                raw_text=custom_raw,
+                                title=custom_title,
+                                company=custom_company,
+                                location=custom_location,
+                            )
+                        if c_ok and isinstance(c_data, dict):
+                            st.session_state.matching_mode = "evaluated"
+                            st.session_state.matching_payload = c_data
+                            st.success(c_msg)
+                        else:
+                            st.error(c_msg)
+                            if "Validation humaine requise" in c_msg or "Aucun profil candidat" in c_msg:
+                                if st.button("Valider mon profil dans le Dashboard", key="btn_go_validate_from_custom"):
+                                    st.session_state.active_view = "dashboard"
+                                    st.rerun()
 
-            elif load_catalog:
-                with st.spinner("Chargement des offres disponibles..."):
-                    ok, data, msg = get_offers(
-                        token,
-                        query=query,
-                        location=location,
-                        contract_type=contract_type,
-                        remote_only=remote_only,
-                    )
-                if ok and isinstance(data, dict):
-                    st.session_state.matching_mode = "catalog"
-                    st.session_state.matching_payload = data
-                else:
-                    st.error(msg)
-
+            st.divider()
             payload = st.session_state.get("matching_payload")
             mode = st.session_state.get("matching_mode")
 
             if mode == "evaluated" and isinstance(payload, dict):
+                candidate_info = payload.get("candidate") or {}
+                _render_candidate_banner(candidate_info)
+
                 results = payload.get("results") or []
-                st.markdown(f"#### Résultats classés par score XAI ({len(results)} offre(s))")
+                st.markdown(f"#### Résultats de correspondance CV ↔ Offre ({len(results)} offre(s))")
                 if not results:
                     st.info("Aucune offre ne correspond aux filtres sélectionnés.")
                 for item in results:
-                    _render_offer_card(item.get("offer") or {}, item.get("match") or {})
+                    _render_offer_card(
+                        item.get("offer") or {},
+                        item.get("match") or {},
+                        candidate_info=candidate_info,
+                    )
 
             elif mode == "catalog" and isinstance(payload, dict):
                 offers = payload.get("offers") or []
-                st.markdown(f"#### Catalogue d'offres ({len(offers)} offre(s))")
+                st.markdown(f"#### Offres collectées ({len(offers)} offre(s))")
                 if not offers:
                     st.info("Aucune offre ne correspond aux filtres sélectionnés.")
                 for offer in offers:
