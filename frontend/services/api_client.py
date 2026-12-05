@@ -281,7 +281,23 @@ def evaluate_matches(
     except requests.RequestException as exc:
         return False, None, f"Erreur réseau : {exc}"
 
-
+def tailor_cv_for_offer(token: str, offer: dict) -> tuple[bool, dict | None, str]:
+    try:
+        resp = requests.post(
+            f"{API_BASE_URL}/matching/tailor-cv",
+            json={"offer": offer},
+            headers=_auth_headers(token),
+            timeout=25,
+        )
+        if resp.status_code == 200:
+            return True, resp.json(), "CV adapté généré à partir de votre profil validé."
+        try:
+            detail = resp.json().get("detail", "Impossible d'adapter le CV à cette offre.")
+        except ValueError:
+            detail = resp.text or "Impossible d'adapter le CV à cette offre."
+        return False, None, str(detail)
+    except requests.RequestException as exc:
+        return False, None, f"Erreur réseau : {exc}"
 def evaluate_custom_offer(
     token: str,
     raw_text: str,
