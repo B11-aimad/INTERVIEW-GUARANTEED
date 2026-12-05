@@ -595,12 +595,7 @@ def render_dashboard_view(set_token_fn, logout_fn) -> None:
             with top_left:
                 st.markdown(f"### {full_name}")
                 st.caption(email_str)
-            with top_right:
-                badge_type = "validated" if agent_status == "ACTIF" else "pending"
-                st.markdown(
-                    f'<div style="text-align:right; padding-top:8px;"><span class="eg-status-badge {badge_type}">Agent : {_esc(agent_status)}</span></div>',
-                    unsafe_allow_html=True,
-                )
+            
 
             if agent_status == "ARRETE":
                 st.warning(
