@@ -576,23 +576,46 @@ button[data-testid="stBaseButton-primary"]:hover * {
     padding: 16px 20px;
     color: #475569;
 }
-/* Alignement rigoureux des boutons côte à côte dans le Dashboard */
+
+/* Alignement horizontal et vertical exact des deux boutons côte à côte */
 .eg-aligned-btns [data-testid="stHorizontalBlock"] {
+    display: flex !important;
+    align-items: center !important;
+}
+
+.eg-aligned-btns [data-testid="stHorizontalBlock"] [data-testid="column"] {
+    display: flex !important;
     align-items: stretch !important;
 }
 
-.eg-aligned-btns [data-testid="stHorizontalBlock"] > div {
+.eg-aligned-btns [data-testid="stHorizontalBlock"] [data-testid="column"] > div,
+.eg-aligned-btns [data-testid="stHorizontalBlock"] [data-testid="column"] [data-testid="stVerticalBlock"],
+.eg-aligned-btns [data-testid="stHorizontalBlock"] [data-testid="column"] [data-testid="stElementContainer"],
+.eg-aligned-btns [data-testid="stHorizontalBlock"] [data-testid="column"] .stButton,
+.eg-aligned-btns [data-testid="stHorizontalBlock"] [data-testid="column"] .eg-btn-primary-blue,
+.eg-aligned-btns [data-testid="stHorizontalBlock"] [data-testid="column"] .eg-btn-primary-blue > div {
     display: flex !important;
-    flex-direction: column !important;
+    align-items: center !important;
+    width: 100% !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
 }
 
-.eg-aligned-btns .stButton,
-.eg-aligned-btns .stButton > button,
-.eg-aligned-btns .eg-btn-primary-blue,
-.eg-aligned-btns .eg-btn-primary-blue > div,
-.eg-aligned-btns .eg-btn-primary-blue button {
-    height: 100% !important;
-    min-height: 42px !important;
+.eg-aligned-btns [data-testid="stHorizontalBlock"] .stButton > button,
+.eg-aligned-btns [data-testid="stHorizontalBlock"] .eg-btn-primary-blue button {
+    width: 100% !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+    margin: 0 !important;
+    padding: 0 16px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    line-height: 1.2 !important;
 }
 
 @media (max-width: 768px) {
