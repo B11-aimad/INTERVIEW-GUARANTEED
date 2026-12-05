@@ -1,18 +1,62 @@
 from __future__ import annotations
 
+import os
+import re
+import time
 from typing import Any
 
-# Catalogue d'offres structuré pour l'évaluation XAI (extensible vers collecte externe)
-_SAMPLE_OFFERS: list[dict[str, Any]] = [
+import requests
+
+# Cache en mémoire avec TTL (en secondes) pour éviter de marteler les sources externes
+_CACHE_TTL_SECONDS = int(os.getenv("OFFERS_CACHE_TTL_SECONDS", "900"))
+_OFFERS_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+
+_KNOWN_SKILLS: list[str] = [
+    "Python",
+    "FastAPI",
+    "Django",
+    "Flask",
+    "SQL",
+    "PostgreSQL",
+    "MySQL",
+    "MongoDB",
+    "Machine Learning",
+    "Deep Learning",
+    "NLP",
+    "Computer Vision",
+    "Pandas",
+    "NumPy",
+    "Scikit-learn",
+    "PyTorch",
+    "TensorFlow",
+    "Docker",
+    "Kubernetes",
+    "Git",
+    "REST API",
+    "CI/CD",
+    "Power BI",
+    "ETL",
+    "AWS",
+    "Google Cloud",
+    "JavaScript",
+    "TypeScript",
+    "React",
+    "PHP",
+    "Laravel",
+]
+
+# Catalogue de repli / référence intégré (garantit disponibilité et cohérence locale)
+_FALLBACK_OFFERS: list[dict[str, Any]] = [
     {
-        "id": "offer-001",
+        "id": "garant-001",
         "title": "Data Scientist / Machine Learning Engineer",
         "company": "Atlas Data Solutions",
         "location": "Casablanca",
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 2,
-        "source": "GARANT-Feed",
+        "source": "GARANT-Catalog",
+        "apply_url": None,
         "required_skills": ["Python", "Machine Learning", "SQL", "Pandas", "Scikit-learn"],
         "preferred_skills": ["FastAPI", "Docker", "Git"],
         "description": (
@@ -21,30 +65,32 @@ _SAMPLE_OFFERS: list[dict[str, Any]] = [
         ),
     },
     {
-        "id": "offer-002",
+        "id": "garant-002",
         "title": "Data Analyst / Business Intelligence",
         "company": "Maghreb FinTech Lab",
         "location": "Rabat",
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 1,
-        "source": "GARANT-Feed",
-        "required_skills": ["SQL", "Python", "Data Analysis", "Power BI"],
-        "preferred_skills": ["PostgreSQL", "Excel", "ETL"],
+        "source": "GARANT-Catalog",
+        "apply_url": None,
+        "required_skills": ["SQL", "Python", "Power BI"],
+        "preferred_skills": ["PostgreSQL", "ETL", "Git"],
         "description": (
             "Analyse exploratoire de données, création de tableaux de bord décisionnels, "
             "suivi de KPIs et restitution d'insights métier aux équipes produit et direction."
         ),
     },
     {
-        "id": "offer-003",
+        "id": "garant-003",
         "title": "Ingénieur IA & Backend Python (FastAPI)",
         "company": "Souss Cloud Systems",
         "location": "Agadir",
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 1,
-        "source": "GARANT-Feed",
+        "source": "GARANT-Catalog",
+        "apply_url": None,
         "required_skills": ["Python", "FastAPI", "REST API", "SQL"],
         "preferred_skills": ["Docker", "PostgreSQL", "Machine Learning"],
         "description": (
@@ -53,32 +99,34 @@ _SAMPLE_OFFERS: list[dict[str, Any]] = [
         ),
     },
     {
-        "id": "offer-004",
+        "id": "garant-004",
         "title": "Développeur Full-Stack Web (PHP / Laravel / JS)",
         "company": "Horizon Digital Studio",
         "location": "Casablanca",
         "contract_type": "Stage",
         "remote_allowed": False,
         "min_years_experience": 0,
-        "source": "GARANT-Feed",
-        "required_skills": ["PHP", "Laravel", "JavaScript", "HTML/CSS", "SQL"],
-        "preferred_skills": ["WordPress", "Git"],
+        "source": "GARANT-Catalog",
+        "apply_url": None,
+        "required_skills": ["PHP", "Laravel", "JavaScript", "SQL"],
+        "preferred_skills": ["Git", "REST API"],
         "description": (
             "Développement, maintenance et optimisation de plateformes web et d'interfaces "
             "utilisateurs en collaboration avec l'équipe design et produit."
         ),
     },
     {
-        "id": "offer-005",
+        "id": "garant-005",
         "title": "Data Engineer Junior",
         "company": "Kech Analytics",
         "location": "Marrakech",
         "contract_type": "CDI",
         "remote_allowed": True,
         "min_years_experience": 1,
-        "source": "GARANT-Feed",
+        "source": "GARANT-Catalog",
+        "apply_url": None,
         "required_skills": ["Python", "SQL", "ETL", "PostgreSQL"],
-        "preferred_skills": ["Docker", "Airflow", "Git"],
+        "preferred_skills": ["Docker", "Git"],
         "description": (
             "Structuration de flux ETL/ELT, qualité et normalisation des données, "
             "et alimentation d'entrepôts analytiques pour les équipes Data et IA."
@@ -87,18 +135,156 @@ _SAMPLE_OFFERS: list[dict[str, Any]] = [
 ]
 
 
+def _strip_html(raw_html: str) -> str:
+    if not raw_html:
+        return ""
+    cleaned = re.sub(r"<[^>]+>", " ", raw_html)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned
+
+
+def _extract_skills_from_text(text: str, explicit_tags: list[str] | None = None) -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+
+    for tag in explicit_tags or []:
+        t = (tag or "").strip()
+        if not t:
+            continue
+        for known in _KNOWN_SKILLS:
+            if known.lower() == t.lower() or known.lower() in t.lower():
+                if known.lower() not in seen:
+                    seen.add(known.lower())
+                    found.append(known)
+        if len(t) <= 30 and t.lower() not in seen:
+            seen.add(t.lower())
+            found.append(t.title() if t.islower() else t)
+
+    lower_text = (text or "").lower()
+    for known in _KNOWN_SKILLS:
+        pattern = r"(?<![a-z0-9+.#-])" + re.escape(known.lower()) + r"(?![a-z0-9+.#-])"
+        if re.search(pattern, lower_text) and known.lower() not in seen:
+            seen.add(known.lower())
+            found.append(known)
+
+    return found[:10]
+
+
+def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[dict[str, Any]]:
+    """Collecte des offres structurées via l'API publique RemoteOK (avec timeout court)."""
+    enable_external = os.getenv("ENABLE_EXTERNAL_OFFERS_SCRAPE", "true").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if not enable_external:
+        return []
+
+    url = "https://remoteok.com/api"
+    headers = {
+        "User-Agent": "GARANT-AI-JobCollector/1.0 (+https://garant.ai)",
+        "Accept": "application/json",
+    }
+    try:
+        resp = requests.get(url, headers=headers, timeout=6.0)
+        if resp.status_code != 200:
+            return []
+        payload = resp.json()
+        if not isinstance(payload, list):
+            return []
+    except Exception:
+        return []
+
+    q_filter = (query or "").strip().lower()
+    collected: list[dict[str, Any]] = []
+
+    for item in payload:
+        if not isinstance(item, dict) or not item.get("position") or not item.get("company"):
+            continue
+
+        title = _strip_html(str(item.get("position") or ""))
+        company = _strip_html(str(item.get("company") or ""))
+        location = _strip_html(str(item.get("location") or "Remote")) or "Remote"
+        description = _strip_html(str(item.get("description") or ""))[:700]
+        tags = [str(t) for t in (item.get("tags") or []) if isinstance(t, (str, int, float))]
+
+        if q_filter:
+            blob = f"{title} {company} {location} {description} {' '.join(tags)}".lower()
+            if q_filter not in blob:
+                continue
+
+        skills = _extract_skills_from_text(f"{title} {description}", explicit_tags=tags)
+        offer_id = f"remoteok-{item.get('id') or len(collected) + 1}"
+
+        collected.append(
+            {
+                "id": offer_id,
+                "title": title[:200],
+                "company": company[:150],
+                "location": location[:120],
+                "contract_type": "CDI / Remote",
+                "remote_allowed": True,
+                "min_years_experience": 1,
+                "source": "RemoteOK-Collector",
+                "apply_url": item.get("url"),
+                "required_skills": skills[:6],
+                "preferred_skills": skills[6:9],
+                "description": description or f"Opportunité {title} chez {company} ({location}).",
+            }
+        )
+        if len(collected) >= limit:
+            break
+
+    return collected
+
+
+def _deduplicate_offers(offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    deduped: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+    for offer in offers:
+        title_key = re.sub(r"\W+", "", (offer.get("title") or "").lower())
+        comp_key = re.sub(r"\W+", "", (offer.get("company") or "").lower())
+        key = f"{title_key}::{comp_key}"
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        deduped.append(offer)
+    return deduped
+
+
+def collect_offers(query: str | None = None, force_refresh: bool = False) -> list[dict[str, Any]]:
+    """Collecte multi-sources (RemoteOK + catalogue de référence) avec cache TTL et déduplication."""
+    cache_key = (query or "").strip().lower() or "__all__"
+    now = time.monotonic()
+
+    if not force_refresh and cache_key in _OFFERS_CACHE:
+        ts, cached_items = _OFFERS_CACHE[cache_key]
+        if (now - ts) < _CACHE_TTL_SECONDS:
+            return [dict(o) for o in cached_items]
+
+    scraped = _scrape_remoteok_offers(query=query, limit=15)
+    combined = _deduplicate_offers(list(_FALLBACK_OFFERS) + scraped)
+
+    _OFFERS_CACHE[cache_key] = (now, combined)
+    return [dict(o) for o in combined]
+
+
 def list_offers(
     query: str | None = None,
     location: str | None = None,
     contract_type: str | None = None,
     remote_only: bool = False,
+    force_refresh: bool = False,
 ) -> list[dict[str, Any]]:
     q = (query or "").strip().lower()
     loc = (location or "").strip().lower()
     contract = (contract_type or "").strip().lower()
 
+    raw_offers = collect_offers(query=query, force_refresh=force_refresh)
     results: list[dict[str, Any]] = []
-    for offer in _SAMPLE_OFFERS:
+
+    for offer in raw_offers:
         if remote_only and not bool(offer.get("remote_allowed")):
             continue
         if loc and loc not in (offer.get("location") or "").lower():
@@ -106,15 +292,18 @@ def list_offers(
         if contract and contract not in (offer.get("contract_type") or "").lower():
             continue
         if q:
-            haystack = " ".join([
-                offer.get("title") or "",
-                offer.get("company") or "",
-                offer.get("location") or "",
-                offer.get("description") or "",
-                " ".join(offer.get("required_skills") or []),
-                " ".join(offer.get("preferred_skills") or []),
-            ]).lower()
+            haystack = " ".join(
+                [
+                    offer.get("title") or "",
+                    offer.get("company") or "",
+                    offer.get("location") or "",
+                    offer.get("description") or "",
+                    " ".join(offer.get("required_skills") or []),
+                    " ".join(offer.get("preferred_skills") or []),
+                ]
+            ).lower()
             if q not in haystack:
                 continue
         results.append(dict(offer))
+
     return results
