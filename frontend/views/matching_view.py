@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import html
 from typing import Any
-from urllib.parse import quote_plus
 
 import streamlit as st
 
@@ -15,12 +14,11 @@ def _esc(val: Any) -> str:
     return html.escape(str(val).strip(), quote=True)
 
 
-def _safe_external_url(url: Any, title: str = "", company: str = "", location: str = "") -> str:
+def _valid_external_url(url: Any) -> str | None:
     raw = str(url or "").strip()
     if raw.startswith(("http://", "https://")):
         return html.escape(raw, quote=True)
-    q = quote_plus(" ".join(p for p in (title, company, location) if p).strip())
-    return f"https://www.google.com/search?q={q}+offre+emploi"
+    return None
 
 
 def _render_candidate_banner(candidate: dict[str, Any]) -> None:
@@ -69,7 +67,7 @@ def _render_offer_card(
     location = _esc(raw_location)
     contract = _esc(offer.get("contract_type")) or "Contrat"
     source = _esc(offer.get("source")) or "Catalogue"
-    official_url = _safe_external_url(offer.get("apply_url"), raw_title, raw_company, raw_location)
+    official_url = _valid_external_url(offer.get("apply_url"))
 
     remote_badge = (
         '<span class="eg-status-badge validated">Télétravail possible</span>'
@@ -167,14 +165,23 @@ def _render_offer_card(
         )
 
     desc_html = f'<p class="eg-profile-summary">{desc}</p>' if desc else ""
-    link_btn_html = (
-        '<div style="margin-top:12px; display:flex; justify-content:flex-end;">'
-        f'<a href="{official_url}" target="_blank" rel="noopener noreferrer" '
-        'style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; '
-        'background:#0A6ED1; color:#FFFFFF; font-size:0.84rem; font-weight:700; text-decoration:none;">'
-        "Voir l&#x27;annonce officielle &#8599;</a>"
-        "</div>"
-    )
+    if official_url:
+        link_btn_html = (
+            '<div style="margin-top:12px; display:flex; justify-content:flex-end;">'
+            f'<a href="{official_url}" target="_blank" rel="noopener noreferrer" '
+            'style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:8px; '
+            'background:#0A6ED1; color:#FFFFFF; font-size:0.84rem; font-weight:700; text-decoration:none;">'
+            f"Voir l&#x27;annonce sur {source} &#8599;</a>"
+            "</div>"
+        )
+    else:
+        link_btn_html = (
+            '<div style="margin-top:12px; display:flex; justify-content:flex-end;">'
+            '<span style="font-size:0.8rem; color:#64748B; background:#F1F5F9; padding:5px 10px; border-radius:6px;">'
+            "Offre interne sans lien externe"
+            "</span>"
+            "</div>"
+        )
 
     card_html = (
         '<div class="eg-profile-hero-card" style="margin-top:10px;">'
