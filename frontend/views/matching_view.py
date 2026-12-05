@@ -214,11 +214,12 @@ def _render_offer_card(
             "Adapter mon CV à cette offre",
             key=f"btn_tailor_cv_{idx}_{safe_id}",
         ):
-            with st.spinner("Adaptation fidèle de votre CV à l'offre sélectionnée..."):
+            with st.spinner("Adaptation fidèle de votre CV et préparation de la lettre de motivation..."):
                 t_ok, t_data, t_msg = tailor_cv_for_offer(token, offer)
             if t_ok and isinstance(t_data, dict):
-                st.session_state.tailored_cv_result = t_data
-                st.session_state.tailored_cv_notice = t_msg
+                st.session_state["tailored_cv_result"] = t_data
+                st.session_state["tailored_cv_notice"] = t_msg
+                st.toast("CV adapté et lettre de motivation générés — aperçu affiché en haut des résultats.")
                 st.rerun()
             else:
                 st.error(t_msg)
@@ -254,12 +255,13 @@ def _render_tailored_cv_panel() -> None:
         for note in tailored.get("guardrails") or []:
             st.caption(f"• {_esc(note)}")
 
+        st.markdown("**Télécharger le CV adapté :**")
         dl_c1, dl_c2, dl_c3, dl_c4 = st.columns([1.2, 1.2, 1.2, 1.0])
         with dl_c1:
             docx_b64 = tailored.get("docx_base64")
             if docx_b64:
                 st.download_button(
-                    "Télécharger (.docx)",
+                    "CV (.docx)",
                     data=base64.b64decode(docx_b64),
                     file_name=tailored.get("docx_filename") or "CV_ATS_adapte.docx",
                     mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -270,7 +272,7 @@ def _render_tailored_cv_panel() -> None:
             pdf_b64 = tailored.get("pdf_base64")
             if pdf_b64:
                 st.download_button(
-                    "Télécharger (.pdf)",
+                    "CV (.pdf)",
                     data=base64.b64decode(pdf_b64),
                     file_name=tailored.get("pdf_filename") or "CV_ATS_adapte.pdf",
                     mime="application/pdf",
@@ -280,7 +282,7 @@ def _render_tailored_cv_panel() -> None:
         with dl_c3:
             md_text = tailored.get("markdown_content") or ""
             st.download_button(
-                "Télécharger (.md)",
+                "CV (.md)",
                 data=md_text.encode("utf-8"),
                 file_name=tailored.get("markdown_filename") or "CV_ATS_adapte.md",
                 mime="text/markdown",
@@ -291,6 +293,50 @@ def _render_tailored_cv_panel() -> None:
             if st.button("Fermer", use_container_width=True, key="btn_close_tailored_cv"):
                 st.session_state.pop("tailored_cv_result", None)
                 st.rerun()
+
+        letter_text = tailored.get("letter_text") or ""
+        if letter_text:
+            st.divider()
+            st.markdown("#### Lettre de motivation associée (fidèle au profil validé)")
+            st.text_area(
+                "Aperçu de la lettre de motivation",
+                value=letter_text.strip(),
+                height=190,
+                key="txt_tailored_cover_letter_preview",
+            )
+            st.markdown("**Télécharger la lettre de motivation :**")
+            lc1, lc2, lc3 = st.columns([1.2, 1.2, 1.2])
+            with lc1:
+                ldocx_b64 = tailored.get("letter_docx_base64")
+                if ldocx_b64:
+                    st.download_button(
+                        "Lettre (.docx)",
+                        data=base64.b64decode(ldocx_b64),
+                        file_name=tailored.get("letter_docx_filename") or "Lettre_Motivation.docx",
+                        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        use_container_width=True,
+                        key="btn_download_letter_docx",
+                    )
+            with lc2:
+                lpdf_b64 = tailored.get("letter_pdf_base64")
+                if lpdf_b64:
+                    st.download_button(
+                        "Lettre (.pdf)",
+                        data=base64.b64decode(lpdf_b64),
+                        file_name=tailored.get("letter_pdf_filename") or "Lettre_Motivation.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key="btn_download_letter_pdf",
+                    )
+            with lc3:
+                st.download_button(
+                    "Lettre (.md)",
+                    data=letter_text.encode("utf-8"),
+                    file_name=tailored.get("letter_filename") or "Lettre_Motivation.md",
+                    mime="text/markdown",
+                    use_container_width=True,
+                    key="btn_download_letter_md",
+                )
 
 
 def render_matching_view() -> None:
