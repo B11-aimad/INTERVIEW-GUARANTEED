@@ -5,6 +5,7 @@ from datetime import datetime
 import io
 import re
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from app.services.matching_engine import compute_xai_match
 
@@ -327,14 +328,17 @@ def _build_pdf_bytes(
 
 def _build_cover_letter_docx_bytes(
     candidate_name: str,
-    contact_line: str,
-    date_str: str,
+    contact_lines: list[str],
     recipient_lines: list[str],
+    place_date_line: str,
     subject_line: str,
-    paragraphs: list[str],
+    salutation_line: str,
+    body_paragraphs: list[str],
+    closing_line: str,
 ) -> bytes | None:
     try:
         from docx import Document  # type: ignore
+        from docx.enum.text import WD_ALIGN_PARAGRAPH  # type: ignore
         from docx.oxml import OxmlElement  # type: ignore
         from docx.oxml.ns import qn  # type: ignore
         from docx.shared import Inches, Pt, RGBColor  # type: ignore
@@ -353,78 +357,105 @@ def _build_cover_letter_docx_bytes(
     normal_style.font.size = Pt(10.2)
     normal_style.font.color.rgb = RGBColor(30, 41, 59)
 
-    def _set_cell_border(cell: Any, border_color: str = "94A3B8", sz: str = "6") -> None:
-        tcPr = cell._tc.get_or_add_tcPr()
-        tcBorders = OxmlElement("w:tcBorders")
-        for edge in ("top", "left", "bottom", "right"):
+    def _clear_table_borders(tbl: Any) -> None:
+        tblPr = tbl._tbl.tblPr
+        borders = OxmlElement("w:tblBorders")
+        for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
             el = OxmlElement(f"w:{edge}")
-            el.set(qn("w:val"), "single")
-            el.set(qn("w:sz"), sz)
-            el.set(qn("w:space"), "0")
-            el.set(qn("w:color"), border_color)
-            tcBorders.append(el)
-        tcPr.append(tcBorders)
+            el.set(qn("w:val"), "none")
+            borders.append(el)
+        tblPr.append(borders)
 
-    header_tbl = doc.add_table(rows=1, cols=1)
-    header_tbl.autofit = False
-    cell = header_tbl.cell(0, 0)
-    cell.width = Inches(7.0)
-    _set_cell_border(cell, border_color="94A3B8", sz="6")
+    top_tbl = doc.add_table(rows=1, cols=2)
+    top_tbl.autofit = False
+    _clear_table_borders(top_tbl)
 
-    p0 = cell.paragraphs[0]
-    p0.paragraph_format.space_before = Pt(2)
-    p0.paragraph_format.space_after = Pt(2)
-    r_name = p0.add_run((_norm(candidate_name) or "Candidat").upper())
+    left_cell = top_tbl.cell(0, 0)
+    right_cell = top_tbl.cell(0, 1)
+    left_cell.width = Inches(3.5)
+    right_cell.width = Inches(3.5)
+
+    lp0 = left_cell.paragraphs[0]
+    lp0.paragraph_format.space_before = Pt(0)
+    lp0.paragraph_format.space_after = Pt(2)
+    r_name = lp0.add_run((_norm(candidate_name) or "Candidat").upper())
     r_name.bold = True
-    r_name.font.size = Pt(12.5)
+    r_name.font.size = Pt(11.5)
     r_name.font.color.rgb = RGBColor(11, 25, 44)
 
-    if contact_line:
-        p_c = cell.add_paragraph()
-        p_c.paragraph_format.space_before = Pt(0)
-        p_c.paragraph_format.space_after = Pt(4)
-        r_c = p_c.add_run(contact_line)
-        r_c.font.size = Pt(9.2)
-        r_c.font.color.rgb = RGBColor(71, 85, 105)
+    for idx_c, cline in enumerate(contact_lines):
+        pc = left_cell.add_paragraph()
+        pc.paragraph_format.space_before = Pt(0)
+        pc.paragraph_format.space_after = Pt(1.5 if idx_c < len(contact_lines) - 1 else 0)
+        rc = pc.add_run(cline)
+        rc.font.size = Pt(9.5)
+        rc.font.color.rgb = RGBColor(71, 85, 105)
 
-    p_d = cell.add_paragraph()
-    p_d.paragraph_format.space_before = Pt(2)
-    p_d.paragraph_format.space_after = Pt(4)
-    r_d = p_d.add_run(date_str)
-    r_d.font.size = Pt(9.5)
-    r_d.font.color.rgb = RGBColor(51, 65, 85)
+    rp0 = right_cell.paragraphs[0]
+    rp0.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    rp0.paragraph_format.space_before = Pt(0)
+    rp0.paragraph_format.space_after = Pt(2)
+    r_dest_hdr = rp0.add_run("Destinataire")
+    r_dest_hdr.bold = True
+    r_dest_hdr.font.size = Pt(9.5)
+    r_dest_hdr.font.color.rgb = RGBColor(100, 116, 139)
 
-    for rline in recipient_lines:
-        p_r = cell.add_paragraph()
-        p_r.paragraph_format.space_before = Pt(0)
-        p_r.paragraph_format.space_after = Pt(1.5)
-        r_r = p_r.add_run(rline)
-        r_r.font.size = Pt(9.8)
-        r_r.font.color.rgb = RGBColor(15, 23, 42)
+    for idx_r, rline in enumerate(recipient_lines):
+        pr = right_cell.add_paragraph()
+        pr.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        pr.paragraph_format.space_before = Pt(0)
+        pr.paragraph_format.space_after = Pt(1.5 if idx_r < len(recipient_lines) - 1 else 0)
+        rr = pr.add_run(rline)
+        rr.bold = idx_r == 0
+        rr.font.size = Pt(9.8)
+        rr.font.color.rgb = RGBColor(15, 23, 42)
 
-    p_s = cell.add_paragraph()
-    p_s.paragraph_format.space_before = Pt(4)
-    p_s.paragraph_format.space_after = Pt(2)
-    r_s = p_s.add_run(subject_line)
-    r_s.bold = True
-    r_s.font.size = Pt(10.2)
-    r_s.font.color.rgb = RGBColor(10, 110, 209)
+    if place_date_line:
+        pd_p = doc.add_paragraph()
+        pd_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        pd_p.paragraph_format.space_before = Pt(8)
+        pd_p.paragraph_format.space_after = Pt(6)
+        pd_r = pd_p.add_run(place_date_line)
+        pd_r.font.size = Pt(9.8)
+        pd_r.font.color.rgb = RGBColor(51, 65, 85)
 
-    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+    sub_p = doc.add_paragraph()
+    sub_p.paragraph_format.space_before = Pt(2)
+    sub_p.paragraph_format.space_after = Pt(8)
+    sub_r = sub_p.add_run(subject_line)
+    sub_r.bold = True
+    sub_r.font.size = Pt(10.5)
+    sub_r.font.color.rgb = RGBColor(10, 110, 209)
 
-    for para in paragraphs:
+    sal_p = doc.add_paragraph()
+    sal_p.paragraph_format.space_before = Pt(0)
+    sal_p.paragraph_format.space_after = Pt(6)
+    sal_r = sal_p.add_run(salutation_line)
+    sal_r.font.size = Pt(10.2)
+
+    for para in body_paragraphs:
         p = doc.add_paragraph(para)
-        p.paragraph_format.space_before = Pt(1)
-        p.paragraph_format.space_after = Pt(5.5)
+        p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(6)
         p.paragraph_format.line_spacing = 1.15
 
+    close_p = doc.add_paragraph()
+    close_p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    close_p.paragraph_format.space_before = Pt(4)
+    close_p.paragraph_format.space_after = Pt(8)
+    close_p.paragraph_format.line_spacing = 1.15
+    close_r = close_p.add_run(closing_line)
+    close_r.font.size = Pt(10.2)
+
     sig_p = doc.add_paragraph()
-    sig_p.paragraph_format.space_before = Pt(6)
+    sig_p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    sig_p.paragraph_format.space_before = Pt(4)
     sig_p.paragraph_format.space_after = Pt(0)
-    sig_run = sig_p.add_run(_norm(candidate_name) or "Candidat")
-    sig_run.bold = True
-    sig_run.font.size = Pt(10.5)
-    sig_run.font.color.rgb = RGBColor(11, 25, 44)
+    sig_r = sig_p.add_run(_norm(candidate_name) or "Candidat")
+    sig_r.bold = True
+    sig_r.font.size = Pt(10.5)
+    sig_r.font.color.rgb = RGBColor(11, 25, 44)
 
     buf = io.BytesIO()
     doc.save(buf)
@@ -433,11 +464,13 @@ def _build_cover_letter_docx_bytes(
 
 def _build_cover_letter_pdf_bytes(
     candidate_name: str,
-    contact_line: str,
-    date_str: str,
+    contact_lines: list[str],
     recipient_lines: list[str],
+    place_date_line: str,
     subject_line: str,
-    paragraphs: list[str],
+    salutation_line: str,
+    body_paragraphs: list[str],
+    closing_line: str,
 ) -> bytes | None:
     try:
         from fpdf import FPDF  # type: ignore
@@ -449,52 +482,63 @@ def _build_cover_letter_pdf_bytes(
     pdf.set_margins(left=16, top=15, right=16)
     pdf.add_page()
     usable_w = pdf.w - pdf.l_margin - pdf.r_margin
+    col_w = usable_w / 2.0
 
-    box_top = pdf.get_y()
-    pdf.set_draw_color(148, 163, 184)
-    pdf.set_line_width(0.35)
+    y_start = pdf.get_y()
 
-    pdf.set_xy(pdf.l_margin + 3, box_top + 2.5)
-    pdf.set_font("Helvetica", "B", 12)
+    pdf.set_xy(pdf.l_margin, y_start)
+    pdf.set_font("Helvetica", "B", 11)
     pdf.set_text_color(11, 25, 44)
-    pdf.cell(usable_w - 6, 5.5, _to_pdf_latin1((_norm(candidate_name) or "Candidat").upper()), ln=1)
+    pdf.multi_cell(col_w - 2, 5.2, _to_pdf_latin1((_norm(candidate_name) or "Candidat").upper()))
 
-    if contact_line:
-        pdf.set_x(pdf.l_margin + 3)
-        pdf.set_font("Helvetica", "", 9)
-        pdf.set_text_color(71, 85, 105)
-        pdf.multi_cell(usable_w - 6, 4.5, _to_pdf_latin1(contact_line))
-
-    pdf.set_x(pdf.l_margin + 3)
     pdf.set_font("Helvetica", "", 9.2)
-    pdf.set_text_color(51, 65, 85)
-    pdf.cell(usable_w - 6, 5, _to_pdf_latin1(date_str), ln=1)
+    pdf.set_text_color(71, 85, 105)
+    for cline in contact_lines:
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(col_w - 2, 4.5, _to_pdf_latin1(cline))
+    y_left_end = pdf.get_y()
 
-    pdf.set_font("Helvetica", "", 9.6)
-    pdf.set_text_color(15, 23, 42)
-    for rline in recipient_lines:
-        pdf.set_x(pdf.l_margin + 3)
-        pdf.multi_cell(usable_w - 6, 4.6, _to_pdf_latin1(rline))
+    pdf.set_xy(pdf.l_margin + col_w + 2, y_start)
+    pdf.set_font("Helvetica", "B", 9.2)
+    pdf.set_text_color(100, 116, 139)
+    pdf.multi_cell(col_w - 2, 5.2, _to_pdf_latin1("Destinataire"), align="R")
 
-    pdf.set_x(pdf.l_margin + 3)
-    pdf.set_font("Helvetica", "B", 10)
+    for idx_r, rline in enumerate(recipient_lines):
+        pdf.set_x(pdf.l_margin + col_w + 2)
+        pdf.set_font("Helvetica", "B" if idx_r == 0 else "", 9.5)
+        pdf.set_text_color(15, 23, 42)
+        pdf.multi_cell(col_w - 2, 4.6, _to_pdf_latin1(rline), align="R")
+    y_right_end = pdf.get_y()
+
+    pdf.set_y(max(y_left_end, y_right_end) + 4)
+
+    if place_date_line:
+        pdf.set_font("Helvetica", "", 9.5)
+        pdf.set_text_color(51, 65, 85)
+        pdf.multi_cell(usable_w, 5.0, _to_pdf_latin1(place_date_line), align="R")
+        pdf.ln(2)
+
+    pdf.set_font("Helvetica", "B", 10.2)
     pdf.set_text_color(10, 110, 209)
-    pdf.multi_cell(usable_w - 6, 5, _to_pdf_latin1(subject_line))
-
-    box_bottom = pdf.get_y() + 2.5
-    pdf.rect(pdf.l_margin, box_top, usable_w, max(box_bottom - box_top, 18.0))
-    pdf.set_y(box_bottom + 4)
+    pdf.multi_cell(usable_w, 5.5, _to_pdf_latin1(subject_line))
+    pdf.ln(3)
 
     pdf.set_font("Helvetica", "", 10)
     pdf.set_text_color(30, 41, 59)
-    for para in paragraphs:
-        pdf.multi_cell(usable_w, 5.1, _to_pdf_latin1(para))
+    pdf.multi_cell(usable_w, 5.2, _to_pdf_latin1(salutation_line), align="L")
+    pdf.ln(2.5)
+
+    for para in body_paragraphs:
+        pdf.multi_cell(usable_w, 5.1, _to_pdf_latin1(para), align="J")
         pdf.ln(2.8)
 
-    pdf.ln(2)
+    pdf.ln(1)
+    pdf.multi_cell(usable_w, 5.1, _to_pdf_latin1(closing_line), align="J")
+    pdf.ln(4)
+
     pdf.set_font("Helvetica", "B", 10.5)
     pdf.set_text_color(11, 25, 44)
-    pdf.cell(usable_w, 5.5, _to_pdf_latin1(_norm(candidate_name) or "Candidat"), ln=1)
+    pdf.multi_cell(usable_w, 5.5, _to_pdf_latin1(_norm(candidate_name) or "Candidat"), align="R")
 
     raw_out = pdf.output(dest="S")
     if isinstance(raw_out, (bytes, bytearray)):
@@ -508,35 +552,33 @@ def build_cover_letter_payload(
     candidate_name: str = "Candidat",
     candidate_email: str | None = None,
 ) -> dict[str, Any]:
-    """Génère une lettre de motivation encadrée, fidèle au profil validé sans hallucination."""
+    """Génère une lettre de motivation professionnelle structurée et fidèle au profil validé."""
     clean_name = _norm(candidate_name) or "Candidat"
     prefs = profile.get("preferences") if isinstance(profile.get("preferences"), dict) else {}
+    city = _norm(prefs.get("city"))
+    email = _norm(candidate_email)
+    phone = _norm(profile.get("phone"))
 
-    contact_parts = [
-        p
-        for p in [
-            _norm(prefs.get("city")),
-            _norm(candidate_email),
-            _norm(profile.get("phone")),
-        ]
-        if p
-    ]
-    contact_line = "  |  ".join(contact_parts)
-    date_str = datetime.now().strftime("%d %B %Y")
+    contact_lines = [line for line in [city, email, phone] if line]
 
     offer_title = _norm(offer.get("title")) or "le poste proposé"
     offer_company = _norm(offer.get("company")) or "Entreprise"
     offer_location = _norm(offer.get("location"))
 
-    recipient_lines = [f"À l'attention du recrutement — {offer_company}"]
+    recipient_lines = [offer_company]
     if offer_location:
         recipient_lines.append(offer_location)
 
-    subject_line = f"Objet : Candidature — {offer_title}"
+    now_dt = datetime.now(ZoneInfo("Africa/Casablanca"))
+    formatted_date = now_dt.strftime("%d/%m/%Y")
+    place_date_line = f"{city}, le {formatted_date}" if city else f"Le {formatted_date}"
+
+    subject_line = f"Objet : Candidature au poste de {offer_title}"
+    salutation_line = "Madame, Monsieur,"
 
     raw_skills = [_norm(s) for s in (profile.get("skills") or []) if _norm(s)]
     top_skills = raw_skills[:4]
-    skills_phrase = ", ".join(top_skills) if top_skills else "les compétences de mon profil validé"
+    skills_phrase = ", ".join(top_skills) if top_skills else "les compétences validées de mon profil"
 
     experiences = [dict(e) for e in (profile.get("experiences") or []) if isinstance(e, dict)]
     top_exp_phrase = ""
@@ -546,60 +588,65 @@ def build_cover_letter_payload(
         exp_company = _norm(first_exp.get("company"))
         if exp_role and exp_company:
             top_exp_phrase = (
-                f" Mon parcours en tant que {exp_role} chez {exp_company} a renforcé ma pratique "
-                f"opérationnelle sur ces sujets."
+                f" Mon expérience en tant que {exp_role} chez {exp_company} a renforcé ma maîtrise "
+                f"opérationnelle sur ces enjeux."
             )
         elif exp_role:
-            top_exp_phrase = f" Mon parcours en tant que {exp_role} a consolidé ma maîtrise pratique."
+            top_exp_phrase = f" Mon expérience en tant que {exp_role} a consolidé ma pratique sur ces sujets."
 
-    paragraphs = [
-        "Madame, Monsieur,",
+    body_paragraphs = [
         (
             f"Je vous adresse ma candidature pour le poste de {offer_title} au sein de {offer_company}. "
-            f"Mon profil, appuyé sur {skills_phrase}, s'inscrit directement dans les exigences de cette mission."
+            f"Mon parcours, centré sur {skills_phrase}, s'inscrit directement dans les objectifs de cette mission."
         ),
         (
-            f"Au travers de mes expériences et formations validées, j'ai développé des acquis concrets autour de "
+            f"Au fil de mes expériences et formations validées, j'ai développé des acquis concrets autour de "
             f"{skills_phrase}.{top_exp_phrase} Je m'appuie strictement sur mon parcours vérifié afin d'apporter "
-            f"une contribution fiable et rigoureuse."
+            f"une contribution fiable, rigoureuse et immédiatement opérationnelle."
         ),
         (
             f"Je serais ravi d'échanger avec vous lors d'un entretien afin de présenter la valeur que je peux "
             f"apporter à {offer_company} sur le poste de {offer_title}."
         ),
-        "Je vous prie d'agréer, Madame, Monsieur, l'expression de mes salutations distinguées.",
     ]
+    closing_line = "Je vous prie d'agréer, Madame, Monsieur, l'expression de mes salutations distinguées."
 
-    header_block = "\n".join(
+    header_md = "\n".join(
         [
-            "============================================================",
-            clean_name.upper(),
-            *([contact_line] if contact_line else []),
-            date_str,
+            f"**{clean_name.upper()}** — *Destinataire : {' • '.join(recipient_lines)}*",
+            *([f"{'  |  '.join(contact_lines)}"] if contact_lines else []),
+            f"*{place_date_line}*",
             "",
-            *recipient_lines,
-            "",
-            subject_line,
-            "============================================================",
+            f"**{subject_line}**",
         ]
     )
-    letter_text = f"{header_block}\n\n" + "\n\n".join(paragraphs) + f"\n\n{clean_name}\n"
+    letter_text = (
+        f"{header_md}\n\n"
+        f"{salutation_line}\n\n"
+        + "\n\n".join(body_paragraphs)
+        + f"\n\n{closing_line}\n\n"
+        + f"**{clean_name}**\n"
+    )
 
     docx_bytes = _build_cover_letter_docx_bytes(
         candidate_name=clean_name,
-        contact_line=contact_line,
-        date_str=date_str,
+        contact_lines=contact_lines,
         recipient_lines=recipient_lines,
+        place_date_line=place_date_line,
         subject_line=subject_line,
-        paragraphs=paragraphs,
+        salutation_line=salutation_line,
+        body_paragraphs=body_paragraphs,
+        closing_line=closing_line,
     )
     pdf_bytes = _build_cover_letter_pdf_bytes(
         candidate_name=clean_name,
-        contact_line=contact_line,
-        date_str=date_str,
+        contact_lines=contact_lines,
         recipient_lines=recipient_lines,
+        place_date_line=place_date_line,
         subject_line=subject_line,
-        paragraphs=paragraphs,
+        salutation_line=salutation_line,
+        body_paragraphs=body_paragraphs,
+        closing_line=closing_line,
     )
     safe_slug = (
         re.sub(r"[^a-zA-Z0-9_-]+", "_", f"Lettre_Motivation_{offer_title}_{offer_company}").strip("_")[:60]
