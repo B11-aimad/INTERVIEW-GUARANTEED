@@ -3,15 +3,23 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import CandidateProfile, User
 from app.security import get_current_user
 from app.services.matching_engine import compute_xai_match
-from app.services.offers_service import list_offers
+from app.services.offers_service import list_offers, parse_raw_offer_text
 
 router = APIRouter(prefix="/matching", tags=["Matching & Offres"])
+
+
+class CustomOfferMatchRequest(BaseModel):
+    raw_text: str = Field(..., min_length=20, max_length=15000)
+    title: str | None = Field(default=None, max_length=200)
+    company: str | None = Field(default=None, max_length=150)
+    location: str | None = Field(default=None, max_length=120)
 
 
 def _profile_to_dict(profile: CandidateProfile) -> dict[str, Any]:
@@ -27,12 +35,26 @@ def _profile_to_dict(profile: CandidateProfile) -> dict[str, Any]:
     }
 
 
+def _candidate_snapshot(profile: CandidateProfile) -> dict[str, Any]:
+    prefs = profile.preferences if isinstance(profile.preferences, dict) else {}
+    return {
+        "headline": profile.headline or "",
+        "skills": profile.skills or [],
+        "experiences_count": len(profile.experiences or []),
+        "target_role": prefs.get("target_role") or "",
+        "city": prefs.get("city") or "",
+        "contract_type": prefs.get("contract_type") or "",
+        "remote_allowed": bool(prefs.get("remote_allowed", False)),
+    }
+
+
 @router.get("/offers")
 def get_offers_catalog(
     query: str | None = Query(default=None),
     location: str | None = Query(default=None),
     contract_type: str | None = Query(default=None),
     remote_only: bool = Query(default=False),
+    force_refresh: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
 ):
     offers = list_offers(
@@ -40,6 +62,7 @@ def get_offers_catalog(
         location=location,
         contract_type=contract_type,
         remote_only=remote_only,
+        force_refresh=force_refresh,
     )
     return {"total": len(offers), "offers": offers}
 
@@ -50,6 +73,7 @@ def evaluate_candidate_matches(
     location: str | None = Query(default=None),
     contract_type: str | None = Query(default=None),
     remote_only: bool = Query(default=False),
+    force_refresh: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -78,6 +102,7 @@ def evaluate_candidate_matches(
         location=location,
         contract_type=contract_type,
         remote_only=remote_only,
+        force_refresh=force_refresh,
     )
 
     evaluated: list[dict[str, Any]] = []
@@ -91,9 +116,51 @@ def evaluate_candidate_matches(
     evaluated.sort(key=lambda item: item["match"]["global_score"], reverse=True)
 
     return {
-        "candidate_headline": profile.headline,
+        "candidate": _candidate_snapshot(profile),
         "is_validated": True,
         "agent_status": getattr(current_user, "agent_status", "ACTIF"),
         "weights": {"skills": 0.45, "experience": 0.35, "context": 0.20},
         "results": evaluated,
+    }
+
+
+@router.post("/evaluate-custom")
+def evaluate_custom_pasted_offer(
+    payload: CustomOfferMatchRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if getattr(current_user, "agent_status", "ACTIF") == "ARRETE":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="L'agent est à l'état ARRETE suite à l'obtention d'un entretien.",
+        )
+
+    profile = db.query(CandidateProfile).filter(CandidateProfile.user_id == current_user.id).first()
+    if not profile:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Aucun profil candidat trouvé. Importez ou complétez votre profil d'abord.",
+        )
+
+    if not bool(profile.is_validated):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Validation humaine requise : validez votre profil avant de lancer le matching XAI.",
+        )
+
+    offer_dict = parse_raw_offer_text(
+        raw_text=payload.raw_text,
+        title_hint=payload.title,
+        company_hint=payload.company,
+        location_hint=payload.location,
+    )
+    match_result = compute_xai_match(_profile_to_dict(profile), offer_dict)
+
+    return {
+        "candidate": _candidate_snapshot(profile),
+        "is_validated": True,
+        "agent_status": getattr(current_user, "agent_status", "ACTIF"),
+        "weights": {"skills": 0.45, "experience": 0.35, "context": 0.20},
+        "results": [{"offer": offer_dict, "match": match_result}],
     }
