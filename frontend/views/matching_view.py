@@ -236,7 +236,7 @@ def _render_tailored_cv_panel() -> None:
 
         t_offer = tailored.get("offer") or {}
         st.markdown(
-            f"### CV Adapté — {_esc(t_offer.get('title'))} ({_esc(t_offer.get('company'))})"
+            f"### CV Adapté Anti-ATS — {_esc(t_offer.get('title'))} ({_esc(t_offer.get('company'))})"
         )
         st.markdown(f"**Titre professionnel adapté :** {_esc(tailored.get('tailored_headline'))}")
         st.markdown(f"**Résumé ciblé :** {_esc(tailored.get('tailored_summary'))}")
@@ -254,30 +254,41 @@ def _render_tailored_cv_panel() -> None:
         for note in tailored.get("guardrails") or []:
             st.caption(f"• {_esc(note)}")
 
-        dl_c1, dl_c2, dl_c3 = st.columns([1.4, 1.4, 1.2])
+        dl_c1, dl_c2, dl_c3, dl_c4 = st.columns([1.2, 1.2, 1.2, 1.0])
         with dl_c1:
-            md_text = tailored.get("markdown_content") or ""
-            st.download_button(
-                "Télécharger le CV (.md)",
-                data=md_text.encode("utf-8"),
-                file_name=tailored.get("markdown_filename") or "CV_adapte.md",
-                mime="text/markdown",
-                use_container_width=True,
-                key="btn_download_tailored_cv_md",
-            )
-        with dl_c2:
             docx_b64 = tailored.get("docx_base64")
             if docx_b64:
                 st.download_button(
-                    "Télécharger le CV (.docx)",
+                    "Télécharger (.docx)",
                     data=base64.b64decode(docx_b64),
-                    file_name=tailored.get("docx_filename") or "CV_adapte.docx",
+                    file_name=tailored.get("docx_filename") or "CV_ATS_adapte.docx",
                     mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                     use_container_width=True,
                     key="btn_download_tailored_cv_docx",
                 )
+        with dl_c2:
+            pdf_b64 = tailored.get("pdf_base64")
+            if pdf_b64:
+                st.download_button(
+                    "Télécharger (.pdf)",
+                    data=base64.b64decode(pdf_b64),
+                    file_name=tailored.get("pdf_filename") or "CV_ATS_adapte.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key="btn_download_tailored_cv_pdf",
+                )
         with dl_c3:
-            if st.button("Fermer l'aperçu", use_container_width=True, key="btn_close_tailored_cv"):
+            md_text = tailored.get("markdown_content") or ""
+            st.download_button(
+                "Télécharger (.md)",
+                data=md_text.encode("utf-8"),
+                file_name=tailored.get("markdown_filename") or "CV_ATS_adapte.md",
+                mime="text/markdown",
+                use_container_width=True,
+                key="btn_download_tailored_cv_md",
+            )
+        with dl_c4:
+            if st.button("Fermer", use_container_width=True, key="btn_close_tailored_cv"):
                 st.session_state.pop("tailored_cv_result", None)
                 st.rerun()
 
