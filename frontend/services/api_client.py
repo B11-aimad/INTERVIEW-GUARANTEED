@@ -214,6 +214,7 @@ def get_offers(
     location: str | None = None,
     contract_type: str | None = None,
     remote_only: bool = False,
+    force_refresh: bool = False,
 ) -> tuple[bool, dict | None, str]:
     params = {
         k: v
@@ -222,6 +223,7 @@ def get_offers(
             "location": location.strip() if location else None,
             "contract_type": contract_type.strip() if contract_type and contract_type != "Tous" else None,
             "remote_only": bool(remote_only) if remote_only else None,
+            "force_refresh": bool(force_refresh) if force_refresh else None,
         }.items()
         if v is not None
     }
@@ -230,7 +232,7 @@ def get_offers(
             f"{API_BASE_URL}/matching/offers",
             params=params,
             headers=_auth_headers(token),
-            timeout=15,
+            timeout=20,
         )
         if resp.status_code == 200:
             return True, resp.json(), "OK"
@@ -249,6 +251,7 @@ def evaluate_matches(
     location: str | None = None,
     contract_type: str | None = None,
     remote_only: bool = False,
+    force_refresh: bool = False,
 ) -> tuple[bool, dict | None, str]:
     params = {
         k: v
@@ -257,6 +260,7 @@ def evaluate_matches(
             "location": location.strip() if location else None,
             "contract_type": contract_type.strip() if contract_type and contract_type != "Tous" else None,
             "remote_only": bool(remote_only) if remote_only else None,
+            "force_refresh": bool(force_refresh) if force_refresh else None,
         }.items()
         if v is not None
     }
@@ -265,14 +269,45 @@ def evaluate_matches(
             f"{API_BASE_URL}/matching/evaluate",
             params=params,
             headers=_auth_headers(token),
-            timeout=20,
+            timeout=25,
         )
         if resp.status_code == 200:
-            return True, resp.json(), "Évaluation XAI terminée."
+            return True, resp.json(), "Correspondance CV ↔ Offres calculée."
         try:
             detail = resp.json().get("detail", "Impossible d'évaluer le matching.")
         except ValueError:
             detail = resp.text or "Impossible d'évaluer le matching."
+        return False, None, str(detail)
+    except requests.RequestException as exc:
+        return False, None, f"Erreur réseau : {exc}"
+
+
+def evaluate_custom_offer(
+    token: str,
+    raw_text: str,
+    title: str | None = None,
+    company: str | None = None,
+    location: str | None = None,
+) -> tuple[bool, dict | None, str]:
+    payload = {
+        "raw_text": (raw_text or "").strip(),
+        "title": title.strip() if title and title.strip() else None,
+        "company": company.strip() if company and company.strip() else None,
+        "location": location.strip() if location and location.strip() else None,
+    }
+    try:
+        resp = requests.post(
+            f"{API_BASE_URL}/matching/evaluate-custom",
+            json=payload,
+            headers=_auth_headers(token),
+            timeout=25,
+        )
+        if resp.status_code == 200:
+            return True, resp.json(), "Correspondance CV ↔ Offre collée calculée."
+        try:
+            detail = resp.json().get("detail", "Impossible d'analyser l'offre collée.")
+        except ValueError:
+            detail = resp.text or "Impossible d'analyser l'offre collée."
         return False, None, str(detail)
     except requests.RequestException as exc:
         return False, None, f"Erreur réseau : {exc}"
