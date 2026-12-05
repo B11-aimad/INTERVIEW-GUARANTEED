@@ -288,12 +288,14 @@ def evaluate_custom_offer(
     title: str | None = None,
     company: str | None = None,
     location: str | None = None,
+    apply_url: str | None = None,
 ) -> tuple[bool, dict | None, str]:
     payload = {
         "raw_text": (raw_text or "").strip(),
         "title": title.strip() if title and title.strip() else None,
         "company": company.strip() if company and company.strip() else None,
         "location": location.strip() if location and location.strip() else None,
+        "apply_url": apply_url.strip() if apply_url and apply_url.strip() else None,
     }
     try:
         resp = requests.post(
