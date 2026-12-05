@@ -177,26 +177,24 @@ def _render_profile_showcase(profile_data: dict[str, Any]) -> None:
 
     summary_block = f'<p class="eg-profile-summary">{summary}</p>' if summary else ""
 
-    st.markdown(
-        f"""
-        <div class="eg-profile-hero-card">
-            <div class="eg-profile-hero-top">
-                <div>
-                    <div class="eg-profile-headline">{headline}</div>
-                    <small style="color:#64748B;">
-                        Complétude du profil : <strong>{completeness} %</strong> •
-                        {len(skills)} compétence(s) • {len(experiences)} expérience(s) • {len(educations)} formation(s)
-                    </small>
-                </div>
-                <span class="eg-status-badge {badge_cls}">{badge_label}</span>
-            </div>
-            {summary_block}
-            <div style="margin-top:10px; font-size:0.82rem; font-weight:700; color:#334155;">COMPÉTENCES CLÉS</div>
-            <div class="eg-skills-wrap">{skills_html}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    hero_card_html = (
+        '<div class="eg-profile-hero-card">'
+        '<div class="eg-profile-hero-top">'
+        "<div>"
+        f'<div class="eg-profile-headline">{headline}</div>'
+        '<small style="color:#64748B;">'
+        f"Complétude du profil : <strong>{completeness} %</strong> • "
+        f"{len(skills)} compétence(s) • {len(experiences)} expérience(s) • {len(educations)} formation(s)"
+        "</small>"
+        "</div>"
+        f'<span class="eg-status-badge {badge_cls}">{badge_label}</span>'
+        "</div>"
+        f"{summary_block}"
+        '<div style="margin-top:10px; font-size:0.82rem; font-weight:700; color:#334155;">COMPÉTENCES CLÉS</div>'
+        f'<div class="eg-skills-wrap">{skills_html}</div>'
+        "</div>"
     )
+    st.markdown(hero_card_html, unsafe_allow_html=True)
     st.progress(progress_ratio)
 
     target_role = _esc(_clean_str(prefs.get("target_role"), max_len=150)) or "Non précisé"
@@ -244,21 +242,19 @@ def _render_profile_showcase(profile_data: dict[str, Any]) -> None:
                 if desc
                 else ""
             )
-            st.markdown(
-                f"""
-                <div class="eg-item-card">
-                    <div class="eg-item-card-header">
-                        <div>
-                            <div class="eg-item-title">{role}</div>
-                            <div class="eg-item-sub">{company}</div>
-                        </div>
-                        <span class="eg-item-date">{period}</span>
-                    </div>
-                    {desc_block}
-                </div>
-                """,
-                unsafe_allow_html=True,
+            exp_card_html = (
+                '<div class="eg-item-card">'
+                '<div class="eg-item-card-header">'
+                "<div>"
+                f'<div class="eg-item-title">{role}</div>'
+                f'<div class="eg-item-sub">{company}</div>'
+                "</div>"
+                f'<span class="eg-item-date">{period}</span>'
+                "</div>"
+                f"{desc_block}"
+                "</div>"
             )
+            st.markdown(exp_card_html, unsafe_allow_html=True)
     else:
         st.caption("Aucune expérience ajoutée. Utilisez le formulaire ci-dessous ou importez un CV pour pré-remplir.")
 
@@ -272,20 +268,18 @@ def _render_profile_showcase(profile_data: dict[str, Any]) -> None:
                 degree = _esc(_clean_str(edu.get("degree"), max_len=200)) or "Diplôme"
                 inst = _esc(_clean_str(edu.get("institution"), max_len=200)) or "Établissement"
                 yr = _esc(_clean_str(edu.get("year"), max_len=40)) or "—"
-                st.markdown(
-                    f"""
-                    <div class="eg-item-card">
-                        <div class="eg-item-card-header">
-                            <div>
-                                <div class="eg-item-title">{degree}</div>
-                                <div class="eg-item-sub">{inst}</div>
-                            </div>
-                            <span class="eg-item-date">{yr}</span>
-                        </div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
+                edu_card_html = (
+                    '<div class="eg-item-card">'
+                    '<div class="eg-item-card-header">'
+                    "<div>"
+                    f'<div class="eg-item-title">{degree}</div>'
+                    f'<div class="eg-item-sub">{inst}</div>'
+                    "</div>"
+                    f'<span class="eg-item-date">{yr}</span>'
+                    "</div>"
+                    "</div>"
                 )
+                st.markdown(edu_card_html, unsafe_allow_html=True)
         else:
             st.caption("Aucune formation renseignée.")
 
@@ -381,7 +375,7 @@ def render_profile_section(token: str, user_key: str = "user") -> None:
         st.error(p_msg or "Impossible de charger le profil candidat.")
         return
 
-    # 1. Import / pré-remplissage direct depuis le Dashboard (sans redirection vers home)
+    # 1. Import / pré-remplissage direct depuis le Dashboard
     _render_inline_cv_importer(token, user_key=user_key)
 
     # 2. Présentation structurée et professionnelle du profil
@@ -591,11 +585,10 @@ def render_dashboard_view(set_token_fn, logout_fn) -> None:
     _, dash_col, _ = st.columns([0.8, 8.4, 0.8])
     with dash_col:
         with st.container(border=True):
-            top_left, top_right = st.columns([3, 1.4])
+            top_left, _ = st.columns([3, 1.4])
             with top_left:
                 st.markdown(f"### {full_name}")
                 st.caption(email_str)
-            
 
             if agent_status == "ARRETE":
                 st.warning(
