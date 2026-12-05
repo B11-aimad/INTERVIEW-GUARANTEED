@@ -24,7 +24,12 @@ def render_auth_view(set_token_fn):
                             if ok and token:
                                 set_token_fn(token)
                                 st.session_state.profile_menu_open = False
-                                st.session_state.active_view = st.session_state.auth_redirect_after
+                                st.session_state.cv_payload = None
+                                st.session_state.matching_payload = None
+                                st.session_state.matching_mode = None
+                                target = st.session_state.auth_redirect_after or "home"
+                                st.session_state.auth_redirect_after = "home"
+                                st.session_state.active_view = target
                                 st.rerun()
                             else:
                                 st.error(msg)
@@ -51,11 +56,17 @@ def render_auth_view(set_token_fn):
                                 if login_ok and token:
                                     set_token_fn(token)
                                     st.session_state.profile_menu_open = False
-                                    st.session_state.active_view = st.session_state.auth_redirect_after
+                                    st.session_state.cv_payload = None
+                                    st.session_state.matching_payload = None
+                                    st.session_state.matching_mode = None
+                                    target = st.session_state.auth_redirect_after or "home"
+                                    st.session_state.auth_redirect_after = "home"
+                                    st.session_state.active_view = target
                                     st.rerun()
                                 else:
                                     st.warning(f"{reg_msg} Veuillez vous connecter. ({login_msg})")
 
             if st.button("Retour à l'accueil", use_container_width=True):
+                st.session_state.auth_redirect_after = "home"
                 st.session_state.active_view = "home"
                 st.rerun()

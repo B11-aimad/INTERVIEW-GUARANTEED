@@ -6,6 +6,7 @@ from services.api_client import check_health
 from views.auth_view import render_auth_view
 from views.dashboard_view import render_dashboard_view
 from views.home_view import render_home_view
+from views.matching_view import render_matching_view
 
 st.set_page_config(
     page_title="GARANT.AI — Analyse CV & Matching",
@@ -58,6 +59,10 @@ if "show_cv_text" not in st.session_state:
     st.session_state.show_cv_text = False
 if "cv_payload" not in st.session_state:
     st.session_state.cv_payload = None
+if "matching_mode" not in st.session_state:
+    st.session_state.matching_mode = None
+if "matching_payload" not in st.session_state:
+    st.session_state.matching_payload = None
 
 if not st.session_state.jwt_token:
     persisted = _read_persisted_token()
@@ -74,6 +79,8 @@ def set_token(token: str | None):
 
 def logout_user():
     st.session_state.profile_menu_open = False
+    st.session_state.matching_mode = None
+    st.session_state.matching_payload = None
     set_token(None)
     st.session_state.active_view = "auth"
 
@@ -90,6 +97,13 @@ if nav_param:
             st.session_state.active_view = "home"
         else:
             st.session_state.auth_redirect_after = "home"
+            st.session_state.active_view = "auth"
+    elif nav_param == "matching":
+        st.session_state.profile_menu_open = False
+        if st.session_state.jwt_token:
+            st.session_state.active_view = "matching"
+        else:
+            st.session_state.auth_redirect_after = "matching"
             st.session_state.active_view = "auth"
     elif nav_param == "dashboard":
         st.session_state.profile_menu_open = False
@@ -189,6 +203,13 @@ st.markdown(
                 </svg>
                 <span>Upload CV</span>
             </a>
+            <a href="?go=matching" target="_self" class="eg-nav-link">
+                <svg class="eg-nav-icon" viewBox="0 0 24 24">
+                    <circle cx="11" cy="11" r="8"/>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                </svg>
+                <span>Offres &amp; Matching</span>
+            </a>
             <a href="#footer-desc" class="eg-nav-link">
                 <svg class="eg-nav-icon" viewBox="0 0 24 24">
                     <circle cx="12" cy="12" r="10"/>
@@ -209,5 +230,7 @@ if st.session_state.active_view == "auth":
     render_auth_view(set_token)
 elif st.session_state.active_view == "dashboard":
     render_dashboard_view(set_token, logout_user)
+elif st.session_state.active_view == "matching":
+    render_matching_view()
 else:
     render_home_view()
