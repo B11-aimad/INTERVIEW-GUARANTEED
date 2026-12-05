@@ -206,3 +206,73 @@ def delete_my_profile(token: str) -> tuple[bool, str]:
         return False, str(detail)
     except requests.RequestException as exc:
         return False, f"Erreur réseau : {exc}"
+
+
+def get_offers(
+    token: str,
+    query: str | None = None,
+    location: str | None = None,
+    contract_type: str | None = None,
+    remote_only: bool = False,
+) -> tuple[bool, dict | None, str]:
+    params = {
+        k: v
+        for k, v in {
+            "query": query.strip() if query else None,
+            "location": location.strip() if location else None,
+            "contract_type": contract_type.strip() if contract_type and contract_type != "Tous" else None,
+            "remote_only": bool(remote_only) if remote_only else None,
+        }.items()
+        if v is not None
+    }
+    try:
+        resp = requests.get(
+            f"{API_BASE_URL}/matching/offers",
+            params=params,
+            headers=_auth_headers(token),
+            timeout=15,
+        )
+        if resp.status_code == 200:
+            return True, resp.json(), "OK"
+        try:
+            detail = resp.json().get("detail", "Impossible de charger les offres.")
+        except ValueError:
+            detail = resp.text or "Impossible de charger les offres."
+        return False, None, str(detail)
+    except requests.RequestException as exc:
+        return False, None, f"Erreur réseau : {exc}"
+
+
+def evaluate_matches(
+    token: str,
+    query: str | None = None,
+    location: str | None = None,
+    contract_type: str | None = None,
+    remote_only: bool = False,
+) -> tuple[bool, dict | None, str]:
+    params = {
+        k: v
+        for k, v in {
+            "query": query.strip() if query else None,
+            "location": location.strip() if location else None,
+            "contract_type": contract_type.strip() if contract_type and contract_type != "Tous" else None,
+            "remote_only": bool(remote_only) if remote_only else None,
+        }.items()
+        if v is not None
+    }
+    try:
+        resp = requests.get(
+            f"{API_BASE_URL}/matching/evaluate",
+            params=params,
+            headers=_auth_headers(token),
+            timeout=20,
+        )
+        if resp.status_code == 200:
+            return True, resp.json(), "Évaluation XAI terminée."
+        try:
+            detail = resp.json().get("detail", "Impossible d'évaluer le matching.")
+        except ValueError:
+            detail = resp.text or "Impossible d'évaluer le matching."
+        return False, None, str(detail)
+    except requests.RequestException as exc:
+        return False, None, f"Erreur réseau : {exc}"
