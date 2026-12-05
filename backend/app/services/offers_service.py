@@ -307,3 +307,59 @@ def list_offers(
         results.append(dict(offer))
 
     return results
+
+
+def parse_raw_offer_text(
+    raw_text: str,
+    title_hint: str | None = None,
+    company_hint: str | None = None,
+    location_hint: str | None = None,
+) -> dict[str, Any]:
+    """Transforme le texte brut d'une offre collée en dictionnaire structuré compatible XAI."""
+    cleaned = re.sub(r"\r\n?", "\n", (raw_text or "")).strip()
+    lines = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+
+    title = (title_hint or "").strip() or (lines[0][:180] if lines else "Offre personnalisée")
+    company = (company_hint or "").strip() or (lines[1][:120] if len(lines) > 1 else "Entreprise non précisée")
+    location = (location_hint or "").strip() or "Non précisée"
+
+    lower_blob = cleaned.lower()
+
+    contract_type = "CDI"
+    if re.search(r"\bstage\b|\binternship\b|\bpfe\b", lower_blob):
+        contract_type = "Stage"
+    elif re.search(r"\bfreelance\b|\bindépendant\b|\bmission\b", lower_blob):
+        contract_type = "Freelance"
+    elif re.search(r"\bcdd\b", lower_blob):
+        contract_type = "CDD"
+    elif re.search(r"\balternance\b|\bapprentissage\b", lower_blob):
+        contract_type = "Alternance"
+
+    remote_allowed = bool(
+        re.search(r"\b(remote|télétravail|teletravail|hybride|hybrid|full remote)\b", lower_blob)
+    )
+
+    min_years = 0
+    years_match = re.search(
+        r"\b(\d{1,2})\s*\+?\s*(?:ans?|years?)\s*(?:d['’]exp|of exp|minimum|min)?",
+        lower_blob,
+    )
+    if years_match:
+        min_years = min(int(years_match.group(1)), 15)
+
+    skills = _extract_skills_from_text(f"{title}\n{cleaned}")
+
+    return {
+        "id": f"custom-{abs(hash(cleaned)) % 1000000}",
+        "title": title,
+        "company": company,
+        "location": location,
+        "contract_type": contract_type,
+        "remote_allowed": remote_allowed,
+        "min_years_experience": min_years,
+        "source": "Offre Collée",
+        "apply_url": None,
+        "required_skills": skills[:7],
+        "preferred_skills": skills[7:10],
+        "description": cleaned[:1500],
+    }
