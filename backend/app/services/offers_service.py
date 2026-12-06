@@ -5,7 +5,35 @@ import re
 import time
 from typing import Any
 
+import html
+
 import requests
+
+import logging
+from app.database import SessionLocal
+from app.services import offer_store
+
+logger = logging.getLogger(__name__)
+
+
+def _persist_offers(offers: list[dict[str, Any]]) -> None:
+    try:
+        with SessionLocal() as db:
+            stats = offer_store.upsert_offers(db, offers)
+            if stats["error"] or stats["rejected"]:
+                logger.warning("Persistance offres: %s", stats)
+    except Exception:
+        logger.exception("Persistance des offres impossible (non bloquant)")
+
+
+def _load_stored_offers() -> list[dict[str, Any]]:
+    try:
+        with SessionLocal() as db:
+            return offer_store.list_stored_offers(db)
+    except Exception:
+        logger.exception("Lecture des offres stockées impossible (non bloquant)")
+        return []
+
 
 # Cache en mémoire avec TTL (en secondes) pour éviter de marteler les sources externes
 _CACHE_TTL_SECONDS = int(os.getenv("OFFERS_CACHE_TTL_SECONDS", "900"))
@@ -135,12 +163,14 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
 ]
 
 
+
 def _strip_html(raw_html: str) -> str:
     if not raw_html:
         return ""
-    cleaned = re.sub(r"<[^>]+>", " ", raw_html)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned
+    text = html.unescape(raw_html)           # &lt;h4&gt; -> <h4>
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = html.unescape(text)               # &amp; et &#39; restants
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _valid_http_url(raw_url: Any) -> str | None:
@@ -337,16 +367,23 @@ def collect_offers(query: str | None = None, force_refresh: bool = False) -> lis
         "on",
     }
 
+
     external_offers: list[dict[str, Any]] = []
     if enable_external:
         external_offers.extend(_scrape_remoteok_offers(query=query, limit=15))
         external_offers.extend(_scrape_arbeitnow_offers(query=query, limit=12))
 
     deduped_external = _deduplicate_offers(external_offers)
-    final_offers = deduped_external if deduped_external else _deduplicate_offers(list(_FALLBACK_OFFERS))
+    if deduped_external:
+        _persist_offers(deduped_external)
+        final_offers = deduped_external
+    else:
+        final_offers = _load_stored_offers() or _deduplicate_offers(list(_FALLBACK_OFFERS))
 
     _OFFERS_CACHE[cache_key] = (now, final_offers)
     return [dict(o) for o in final_offers]
+
+
 
 
 def list_offers(

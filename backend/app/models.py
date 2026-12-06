@@ -1,10 +1,13 @@
 
 import enum
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, Integer, String
+from sqlalchemy import (
+    Boolean, Column, DateTime, Enum, ForeignKey, Index, Integer, JSON, String, Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
-from sqlalchemy import Boolean, Column, DateTime, Enum, ForeignKey, Integer, JSON, String, Text
-from sqlalchemy.orm import relationship
+
 
 from app.database import Base
 
@@ -95,3 +98,33 @@ class CandidateProfile(Base):
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     user = relationship("User", back_populates="profile")
+
+
+class JobOffer(Base):
+    __tablename__ = "job_offers"
+    __table_args__ = (
+        UniqueConstraint("source", "external_id", name="uq_job_offers_source_external_id"),
+        Index("ix_job_offers_active_country", "is_active", "country"),
+        Index("ix_job_offers_publication_date", "publication_date"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    source = Column(String(50), nullable=False)
+    external_id = Column(String(255), nullable=False)
+    title = Column(String(500), nullable=False)
+    company = Column(String(255), nullable=True)
+    location = Column(String(255), nullable=True)
+    country = Column(String(100), nullable=True)
+    description = Column(Text, nullable=True)
+    requirements = Column(Text, nullable=True)
+    skills = Column(JSONB, default=list, nullable=False)              # = required_skills
+    preferred_skills = Column(JSONB, default=list, nullable=False)
+    employment_type = Column(String(60), nullable=True)               # = contract_type
+    remote_allowed = Column(Boolean, default=False, nullable=False)
+    min_years_experience = Column(Integer, default=0, nullable=False)
+    url = Column(Text, nullable=True)                                 # = apply_url (obligatoire si non démo)
+    publication_date = Column(DateTime(timezone=True), nullable=True)
+    collected_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)  # 1re collecte
+    last_seen_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)  # dernière vue
+    is_active = Column(Boolean, default=True, nullable=False)
+    is_demo = Column(Boolean, default=False, nullable=False)
