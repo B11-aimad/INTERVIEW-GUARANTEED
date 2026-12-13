@@ -2,7 +2,7 @@ import os
 from urllib.parse import quote_plus, urlparse
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
+import json
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -47,7 +47,11 @@ class Settings(BaseSettings):
         return self
 
 
-settings = Settings()
-
-parsed = urlparse(settings.DATABASE_URL)
-print(f"DB_HOST_RESOLVED={parsed.hostname} DB_NAME={parsed.path.lstrip('/')}")
+safe_dump = {
+    k: ("***" if "PASSWORD" in k or "SECRET" in k or "DATABASE_URL" in k else v)
+    for k, v in settings.model_dump().items()
+}
+print("SETTINGS_DUMP=", json.dumps(safe_dump, default=str))
+print("ENV_HAS_DATABASE_URL=", bool(os.getenv("DATABASE_URL")))
+print("ENV_POSTGRES_HOST=", os.getenv("POSTGRES_HOST"))
+print("ENV_POSTGRES_DB=", os.getenv("POSTGRES_DB"))
