@@ -1,14 +1,9 @@
 import os
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlparse
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from urllib.parse import urlparse
 
-settings = Settings()
-
-parsed = urlparse(settings.DATABASE_URL)
-print(f"DB_HOST_RESOLVED={parsed.hostname} DB_NAME={parsed.path.lstrip('/')}")
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -53,3 +48,6 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+parsed = urlparse(settings.DATABASE_URL)
+print(f"DB_HOST_RESOLVED={parsed.hostname} DB_NAME={parsed.path.lstrip('/')}")
