@@ -1,12 +1,22 @@
 import os
+import re
 import requests
 
-_raw_api_base_url = (
-    os.getenv("API_BASE_URL")
-    or os.getenv("BACKEND_URL")
-    or "http://backend:8000"
-)
-API_BASE_URL = _raw_api_base_url.strip().rstrip("/")
+
+def _resolve_api_base_url() -> str:
+    raw = (
+        os.getenv("API_BASE_URL")
+        or os.getenv("BACKEND_URL")
+        or "http://backend:8000"
+    )
+    cleaned = raw.strip().strip('"').strip("'").rstrip("/")
+    match = re.search(r"(https?://[^\s\"'\]\)]+)", cleaned)
+    if match:
+        return match.group(1).rstrip("/")
+    return cleaned or "http://backend:8000"
+
+
+API_BASE_URL = _resolve_api_base_url()
 
 
 def _auth_headers(token: str) -> dict[str, str]:
