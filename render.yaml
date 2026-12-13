@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: garant-ai-backend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: JWT_SECRET
+        generateValue: true
+
+  - type: web
+    name: garant-ai-frontend
+    runtime: docker
+    plan: free
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
+    envVars:
+      - key: PORT
+        value: "8501"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: BACKEND_URL
+        fromService:
+          type: web
+          name: garant-ai-backend
+          property: hostport
