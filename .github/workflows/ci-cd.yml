@@ -1,0 +1,63 @@
+name: CI/CD — GARANT.AI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-cd-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify Python & Docker manifests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install minimal syntax/lint tooling
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff
+
+      - name: Compile backend and frontend Python files
+        run: |
+          python -m compileall -q backend frontend
+
+      - name: Lint Python sources with Ruff
+        run: |
+          ruff check backend frontend
+
+      - name: Verify Dockerfiles and Render blueprint exist
+        run: |
+          test -f render.yaml
+          test -f backend/Dockerfile
+          test -f frontend/Dockerfile
+
+  deploy-render:
+    name: Deploy to Render
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Deploy Hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL non défini : le déploiement est géré automatiquement par Render si l'auto-déploiement Git est actif."
+            exit 0
+          fi
+          curl --fail --silent --show-error --request POST "$RENDER_DEPLOY_HOOK_URL"
+          echo "Déploiement Render déclenché avec succès."
