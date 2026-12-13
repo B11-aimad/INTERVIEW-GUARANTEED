@@ -1,7 +1,12 @@
 import os
 import requests
 
-API_BASE_URL = os.getenv("API_BASE_URL", "http://backend:8000")
+_raw_api_base_url = (
+    os.getenv("API_BASE_URL")
+    or os.getenv("BACKEND_URL")
+    or "http://backend:8000"
+)
+API_BASE_URL = _raw_api_base_url.strip().rstrip("/")
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -281,6 +286,7 @@ def evaluate_matches(
     except requests.RequestException as exc:
         return False, None, f"Erreur réseau : {exc}"
 
+
 def tailor_cv_for_offer(token: str, offer: dict) -> tuple[bool, dict | None, str]:
     try:
         resp = requests.post(
@@ -298,6 +304,8 @@ def tailor_cv_for_offer(token: str, offer: dict) -> tuple[bool, dict | None, str
         return False, None, str(detail)
     except requests.RequestException as exc:
         return False, None, f"Erreur réseau : {exc}"
+
+
 def evaluate_custom_offer(
     token: str,
     raw_text: str,
