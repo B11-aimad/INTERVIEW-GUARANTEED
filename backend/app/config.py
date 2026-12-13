@@ -46,7 +46,10 @@ class Settings(BaseSettings):
         )
         return self
 
+settings = Settings()
 
+parsed = urlparse(settings.DATABASE_URL)
+print(f"DB_HOST_RESOLVED={parsed.hostname} DB_NAME={parsed.path.lstrip('/')}")
 safe_dump = {
     k: ("***" if "PASSWORD" in k or "SECRET" in k or "DATABASE_URL" in k else v)
     for k, v in settings.model_dump().items()
