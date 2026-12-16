@@ -123,14 +123,14 @@ def to_offer_dict(row: JobOffer) -> dict[str, Any]:
         "required_skills": list(row.skills or []),
         "preferred_skills": list(row.preferred_skills or []),
         "description": row.description or "",
+        "is_demo": bool(row.is_demo),
     }
 
-
-def list_stored_offers(db: Session, limit: int = 200) -> list[dict[str, Any]]:
-    """Offres réelles actives (jamais les offres de démo)."""
+def list_stored_offers(db: Session, limit: int = 1000) -> list[dict[str, Any]]:
+    """Offres actives, réelles et simulées."""
     rows = (
         db.query(JobOffer)
-        .filter(JobOffer.is_active.is_(True), JobOffer.is_demo.is_(False))
+        .filter(JobOffer.is_active.is_(True))
         .order_by(JobOffer.last_seen_at.desc())
         .limit(limit)
         .all()

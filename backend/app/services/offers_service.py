@@ -201,14 +201,28 @@ def _extract_skills_from_text(text: str, explicit_tags: list[str] | None = None)
 def _deduplicate_offers(offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     deduped: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
+
     for offer in offers:
-        title_key = re.sub(r"\W+", "", (offer.get("title") or "").lower())
-        comp_key = re.sub(r"\W+", "", (offer.get("company") or "").lower())
-        key = f"{title_key}::{comp_key}"
+        offer_id = str(offer.get("id") or "").strip()
+        source = str(offer.get("source") or "").strip().lower()
+
+        if offer_id:
+            key = f"{source}::{offer_id}"
+        else:
+            title_key = re.sub(
+                r"\W+", "", (offer.get("title") or "").lower()
+            )
+            comp_key = re.sub(
+                r"\W+", "", (offer.get("company") or "").lower()
+            )
+            key = f"{source}::{title_key}::{comp_key}"
+
         if key in seen_keys:
             continue
+
         seen_keys.add(key)
         deduped.append(offer)
+
     return deduped
 
 
@@ -262,12 +276,24 @@ def collect_offers(query: str | None = None, force_refresh: bool = False) -> lis
                     connector.name,
                 )
 
+    for offer in external_offers:
+        offer.setdefault("is_demo", False)
+
     deduped_external = _deduplicate_offers(external_offers)
+
     if deduped_external:
         _persist_offers(deduped_external)
-        final_offers = deduped_external
-    else:
-        final_offers = _load_stored_offers() or _deduplicate_offers(list(_FALLBACK_OFFERS))
+
+    stored_offers = _load_stored_offers()
+
+    final_offers = _deduplicate_offers(
+        deduped_external + stored_offers
+    )
+
+    if not final_offers:
+        final_offers = _deduplicate_offers(list(_FALLBACK_OFFERS))
+        for offer in final_offers:
+            offer["is_demo"] = True
 
     _OFFERS_CACHE[cache_key] = (now, final_offers)
     return [dict(o) for o in final_offers]
