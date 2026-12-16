@@ -5,7 +5,35 @@ import re
 import time
 from typing import Any
 
-import requests
+import logging
+from app.database import SessionLocal
+from app.services import offer_store
+from app.connectors.registry import create_default_registry
+
+
+logger = logging.getLogger(__name__)
+
+CONNECTOR_REGISTRY = create_default_registry()
+
+
+def _persist_offers(offers: list[dict[str, Any]]) -> None:
+    try:
+        with SessionLocal() as db:
+            stats = offer_store.upsert_offers(db, offers)
+            if stats["error"] or stats["rejected"]:
+                logger.warning("Persistance offres: %s", stats)
+    except Exception:
+        logger.exception("Persistance des offres impossible (non bloquant)")
+
+
+def _load_stored_offers() -> list[dict[str, Any]]:
+    try:
+        with SessionLocal() as db:
+            return offer_store.list_stored_offers(db)
+    except Exception:
+        logger.exception("Lecture des offres stockées impossible (non bloquant)")
+        return []
+
 
 # Cache en mémoire avec TTL (en secondes) pour éviter de marteler les sources externes
 _CACHE_TTL_SECONDS = int(os.getenv("OFFERS_CACHE_TTL_SECONDS", "900"))
@@ -135,13 +163,6 @@ _FALLBACK_OFFERS: list[dict[str, Any]] = [
 ]
 
 
-def _strip_html(raw_html: str) -> str:
-    if not raw_html:
-        return ""
-    cleaned = re.sub(r"<[^>]+>", " ", raw_html)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned
-
 
 def _valid_http_url(raw_url: Any) -> str | None:
     val = str(raw_url or "").strip()
@@ -177,146 +198,31 @@ def _extract_skills_from_text(text: str, explicit_tags: list[str] | None = None)
     return found[:10]
 
 
-def _scrape_remoteok_offers(query: str | None = None, limit: int = 15) -> list[dict[str, Any]]:
-    """Collecte des offres structurées via l'API publique RemoteOK avec leur URL officielle."""
-    url = "https://remoteok.com/api"
-    headers = {
-        "User-Agent": "GARANT-AI-JobCollector/1.0 (+https://garant.ai)",
-        "Accept": "application/json",
-    }
-    try:
-        resp = requests.get(url, headers=headers, timeout=6.0)
-        if resp.status_code != 200:
-            return []
-        payload = resp.json()
-        if not isinstance(payload, list):
-            return []
-    except Exception:
-        return []
-
-    q_filter = (query or "").strip().lower()
-    collected: list[dict[str, Any]] = []
-
-    for item in payload:
-        if not isinstance(item, dict) or not item.get("position") or not item.get("company"):
-            continue
-
-        official_url = _valid_http_url(item.get("url")) or _valid_http_url(item.get("apply_url"))
-        if not official_url:
-            continue
-
-        title = _strip_html(str(item.get("position") or ""))
-        company = _strip_html(str(item.get("company") or ""))
-        location = _strip_html(str(item.get("location") or "Remote")) or "Remote"
-        description = _strip_html(str(item.get("description") or ""))[:700]
-        tags = [str(t) for t in (item.get("tags") or []) if isinstance(t, (str, int, float))]
-
-        if q_filter:
-            blob = f"{title} {company} {location} {description} {' '.join(tags)}".lower()
-            if q_filter not in blob:
-                continue
-
-        skills = _extract_skills_from_text(f"{title} {description}", explicit_tags=tags)
-        offer_id = f"remoteok-{item.get('id') or len(collected) + 1}"
-
-        collected.append(
-            {
-                "id": offer_id,
-                "title": title[:200],
-                "company": company[:150],
-                "location": location[:120],
-                "contract_type": "CDI / Remote",
-                "remote_allowed": True,
-                "min_years_experience": 1,
-                "source": "RemoteOK",
-                "apply_url": official_url,
-                "required_skills": skills[:6],
-                "preferred_skills": skills[6:9],
-                "description": description or f"Opportunité {title} chez {company} ({location}).",
-            }
-        )
-        if len(collected) >= limit:
-            break
-
-    return collected
-
-
-def _scrape_arbeitnow_offers(query: str | None = None, limit: int = 12) -> list[dict[str, Any]]:
-    """Collecte des offres structurées via l'API publique Arbeitnow avec leur URL officielle."""
-    url = "https://www.arbeitnow.com/api/job-board-api"
-    headers = {
-        "User-Agent": "GARANT-AI-JobCollector/1.0 (+https://garant.ai)",
-        "Accept": "application/json",
-    }
-    try:
-        resp = requests.get(url, headers=headers, timeout=6.0)
-        if resp.status_code != 200:
-            return []
-        data = resp.json().get("data")
-        if not isinstance(data, list):
-            return []
-    except Exception:
-        return []
-
-    q_filter = (query or "").strip().lower()
-    collected: list[dict[str, Any]] = []
-
-    for item in data:
-        if not isinstance(item, dict) or not item.get("title") or not item.get("company_name"):
-            continue
-
-        official_url = _valid_http_url(item.get("url"))
-        if not official_url:
-            continue
-
-        title = _strip_html(str(item.get("title") or ""))
-        company = _strip_html(str(item.get("company_name") or ""))
-        location = _strip_html(str(item.get("location") or "Europe / Remote")) or "Europe / Remote"
-        description = _strip_html(str(item.get("description") or ""))[:700]
-        tags = [str(t) for t in (item.get("tags") or []) if isinstance(t, (str, int, float))]
-        job_types = [str(j) for j in (item.get("job_types") or []) if isinstance(j, str)]
-
-        if q_filter:
-            blob = f"{title} {company} {location} {description} {' '.join(tags)}".lower()
-            if q_filter not in blob:
-                continue
-
-        skills = _extract_skills_from_text(f"{title} {description}", explicit_tags=tags)
-        contract_label = job_types[0] if job_types else ("CDI / Remote" if item.get("remote") else "CDI")
-
-        collected.append(
-            {
-                "id": f"arbeitnow-{item.get('slug') or len(collected) + 1}",
-                "title": title[:200],
-                "company": company[:150],
-                "location": location[:120],
-                "contract_type": contract_label[:60],
-                "remote_allowed": bool(item.get("remote", False)),
-                "min_years_experience": 1,
-                "source": "Arbeitnow",
-                "apply_url": official_url,
-                "required_skills": skills[:6],
-                "preferred_skills": skills[6:9],
-                "description": description or f"Opportunité {title} chez {company} ({location}).",
-            }
-        )
-        if len(collected) >= limit:
-            break
-
-    return collected
-
-
 def _deduplicate_offers(offers: list[dict[str, Any]]) -> list[dict[str, Any]]:
     deduped: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
+
     for offer in offers:
-        title_key = re.sub(r"\W+", "", (offer.get("title") or "").lower())
-        comp_key = re.sub(r"\W+", "", (offer.get("company") or "").lower())
-        key = f"{title_key}::{comp_key}"
+        offer_id = str(offer.get("id") or "").strip()
+        source = str(offer.get("source") or "").strip().lower()
+
+        if offer_id:
+            key = f"{source}::{offer_id}"
+        else:
+            title_key = re.sub(
+                r"\W+", "", (offer.get("title") or "").lower()
+            )
+            comp_key = re.sub(
+                r"\W+", "", (offer.get("company") or "").lower()
+            )
+            key = f"{source}::{title_key}::{comp_key}"
+
         if key in seen_keys:
             continue
+
         seen_keys.add(key)
         deduped.append(offer)
+
     return deduped
 
 
@@ -337,16 +243,62 @@ def collect_offers(query: str | None = None, force_refresh: bool = False) -> lis
         "on",
     }
 
+
+
     external_offers: list[dict[str, Any]] = []
+
     if enable_external:
-        external_offers.extend(_scrape_remoteok_offers(query=query, limit=15))
-        external_offers.extend(_scrape_arbeitnow_offers(query=query, limit=12))
+        connector_limits = {
+            "RemoteOK": 15,
+            "Arbeitnow": 12,
+        }
+
+        for connector in CONNECTOR_REGISTRY.get_all():
+            try:
+                limit = connector_limits.get(connector.name, 15)
+
+                offers = connector.fetch(
+                    query=query,
+                    limit=limit,
+                )
+
+                external_offers.extend(offers)
+
+                logger.info(
+                    "Connecteur %s : %d offres récupérées",
+                    connector.name,
+                    len(offers),
+                )
+
+            except Exception:
+                logger.exception(
+                    "Erreur lors de l'exécution du connecteur %s",
+                    connector.name,
+                )
+
+    for offer in external_offers:
+        offer.setdefault("is_demo", False)
 
     deduped_external = _deduplicate_offers(external_offers)
-    final_offers = deduped_external if deduped_external else _deduplicate_offers(list(_FALLBACK_OFFERS))
+
+    if deduped_external:
+        _persist_offers(deduped_external)
+
+    stored_offers = _load_stored_offers()
+
+    final_offers = _deduplicate_offers(
+        deduped_external + stored_offers
+    )
+
+    if not final_offers:
+        final_offers = _deduplicate_offers(list(_FALLBACK_OFFERS))
+        for offer in final_offers:
+            offer["is_demo"] = True
 
     _OFFERS_CACHE[cache_key] = (now, final_offers)
     return [dict(o) for o in final_offers]
+
+
 
 
 def list_offers(
@@ -449,3 +401,4 @@ def parse_raw_offer_text(
         "preferred_skills": skills[7:10],
         "description": cleaned[:1500],
     }
+
